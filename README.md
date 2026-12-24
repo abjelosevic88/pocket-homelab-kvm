@@ -45,6 +45,14 @@ and input round-trip time. Video timing shows a browser estimate when available,
 or the local MP4 buffer depth. Neither measures the full click-to-screen delay.
 Fullscreen keyboard capture depends on browser support and permission.
 
+### Pointer alignment
+
+In absolute mouse mode, choose **Align cursor** if the two pointers drift apart
+toward the edges. Click the tip of the stationary remote pointer near the top left,
+then again near the bottom right. Only pointer moves are sent to the target during
+alignment. The browser saves the result for this site and scales it with the video.
+Use **Align cursor → Reset** to remove the adjustment, or Escape to cancel.
+
 ## Hardware
 
 - A Raspberry Pi 4 (or similar Linux SBC).

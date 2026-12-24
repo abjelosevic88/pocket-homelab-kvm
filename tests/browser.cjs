@@ -53,6 +53,64 @@ async function run() {
     });
     await p.waitForTimeout(120);
     assert.equal(messages.filter((m) => m.t === "ma").length, 1);
+    // Simulate a mirrored desktop inset five CSS pixels at each horizontal edge.
+    // Both calibration clicks must stay inside this browser.
+    messages.length = 0;
+    await p.evaluate(() => document.getElementById("align").click());
+    await p.waitForTimeout(600);
+    await p.mouse.click(132, 72);
+    await p.waitForTimeout(600);
+    await p.mouse.click(1148, 648);
+    await p.waitForSelector("#alignment", { state: "hidden" });
+    await p.waitForTimeout(80);
+    const refs = messages.filter((m) => m.t === "ma");
+    assert.deepEqual(
+      refs.map((m) => [m.x, m.y, m.b]),
+      [
+        [0.1, 0.1, 0],
+        [0.9, 0.9, 0],
+      ],
+    );
+    assert.equal(await p.evaluate(() => !!localStorage.getItem(calibrationKey)), true);
+    async function checkPoints(points) {
+      for (const [x, y, expectedX, expectedY] of points) {
+        const before = messages.length;
+        await p.mouse.move(x, y);
+        await p.waitForTimeout(80);
+        const msg = messages.slice(before).find((m) => m.t === "ma");
+        assert(msg, "missing mouse report at " + [x, y]);
+        assert(
+          Math.abs(msg.x - expectedX) < 1e-6 && Math.abs(msg.y - expectedY) < 1e-6,
+          JSON.stringify(msg),
+        );
+      }
+    }
+    await checkPoints([
+      [5, 360, 0, 0.5],
+      [640, 360, 0.5, 0.5],
+      [1275, 360, 1, 0.5],
+      [132, 144, 0.1, 0.2],
+    ]);
+    await p.setViewportSize({ width: 1440, height: 720 });
+    await checkPoints([
+      [85, 360, 0, 0.5],
+      [720, 360, 0.5, 0.5],
+      [1355, 360, 1, 0.5],
+    ]);
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await checkPoints([
+      [640, 400, 0.5, 0.5],
+      [132, 112, 0.1, 0.1],
+      [1275, 759, 1, 1],
+    ]);
+    await p.evaluate(() => document.getElementById("align").click());
+    await p.click("#resetAlignment");
+    assert.equal(await p.evaluate(() => localStorage.getItem(calibrationKey)), null);
+    await checkPoints([
+      [0, 400, 0, 0.5],
+      [1279, 400, 1, 0.5],
+    ]);
+    console.log("Cursor alignment, letterboxing, reset and local-only clicks passed");
     // Silently stop video delivery. The presentation watchdog must restart it.
     await p.evaluate(() => {
       active.video.onmessage = null;

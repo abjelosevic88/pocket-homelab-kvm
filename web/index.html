@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=6" />
+    <link rel="stylesheet" href="style.css?v=7" />
   </head>
   <body>
     <div id="stage">
@@ -57,12 +57,21 @@
         <option value="rel">Mouse: relative</option>
         <option value="off">Mouse: off</option>
       </select>
+      <button id="align" title="Align the local and remote cursors">Align cursor</button>
       <button id="ctrlaltdel" title="Send Ctrl+Alt+Del">C-A-D</button>
       <button id="full" title="Fullscreen">⛶</button>
       <button id="disconnect">Disconnect</button>
       <button id="logout">Sign out</button>
     </div>
 
-    <script src="app.js?v=6"></script>
+    <div id="alignment" hidden>
+      <div class="guide">
+        <span id="hint" role="status"></span>
+        <button id="resetAlignment">Reset</button>
+        <button id="cancelAlignment">Cancel</button>
+      </div>
+    </div>
+    <script src="pointer.js?v=7"></script>
+    <script src="app.js?v=7"></script>
   </body>
 </html>

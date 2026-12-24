@@ -171,7 +171,7 @@ func (m *Mouse) Relative(dx, dy, buttons, wheel int) error {
 }
 
 func clamp16(f float64) int {
-	v := int(f * 32767)
+	v := int(f * 32767 + 0.5)
 	if v < 0 {
 		return 0
 	}

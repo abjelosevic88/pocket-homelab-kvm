@@ -96,6 +96,7 @@ function socket(path) {
   return new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + path);
 }
 function dispose() {
+  endAlignment();
   const a = active;
   if (!a) return;
   release();
@@ -330,6 +331,7 @@ async function monitor(a) {
   }
   if (now - a.last > 1100) {
     if (a.pong && !a.waiting) release();
+    endAlignment();
     a.waiting = true;
     setStatus("Waiting for video");
   } else if (a.pong) {
@@ -394,7 +396,7 @@ async function monitor(a) {
   a.jumps = 0;
   a.bad = poor ? a.bad + 1 : Math.max(0, a.bad - 1);
   a.good = !poor && loss < 0.01 && a.rtt < 90 && fps >= expected * 0.9 ? a.good + 1 : 0;
-  if (now - lastChange < 9000) return;
+  if (alignment || now - lastChange < 9000) return;
   if (a.bad >= 3 && level > 0) {
     level--;
     upgradeAfter = now + 120000;
@@ -430,7 +432,10 @@ function motionTick() {
   if (active?.input?.bufferedAmount > 2048) motionFrame = requestAnimationFrame(motionTick);
   else flushMotion();
 }
-window.addEventListener("blur", release);
+window.addEventListener("blur", () => {
+  endAlignment();
+  release();
+});
 window.addEventListener("pagehide", () => idle("Disconnected", true));
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) release();
@@ -449,30 +454,82 @@ window.addEventListener("online", () => {
 const passthrough = new Set(["F5", "F11", "F12"]);
 for (const event of ["keydown", "keyup"]) {
   window.addEventListener(event, (e) => {
+    if (alignment) {
+      if (e.code === "Escape") {
+        e.preventDefault();
+        endAlignment();
+      }
+      return;
+    }
     if (!active?.pong || e.target.closest?.("input,select,button")) return;
     if (!kbLocked && passthrough.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) send({ t: "k", a: event === "keydown" ? "d" : "u", c: e.code });
   });
 }
-function absFromEvent(e) {
-  // Map client coords to 0..1 of the actual video content (object-fit: contain).
-  const r = screen.getBoundingClientRect();
-  const vw = screen.videoWidth || r.width,
-    vh = screen.videoHeight || r.height;
-  const scale = Math.min(r.width / vw, r.height / vh);
-  const dw = vw * scale,
-    dh = vh * scale;
-  const ox = r.left + (r.width - dw) / 2,
-    oy = r.top + (r.height - dh) / 2;
-  let x = (e.clientX - ox) / dw,
-    y = (e.clientY - oy) / dh;
-  x = Math.max(0, Math.min(1, x));
-  y = Math.max(0, Math.min(1, y));
-  return { x, y };
+const calibrationKey = "kvm.pointer.v1";
+let calibration = null,
+  alignment = null;
+try {
+  const saved = JSON.parse(localStorage.getItem(calibrationKey));
+  if (validPointer(saved)) calibration = saved;
+} catch {}
+
+function endAlignment() {
+  alignment = null;
+  $("alignment").hidden = true;
+  bar.classList.remove("aligning");
 }
+function saveAlignment(value) {
+  calibration = value;
+  try {
+    if (value) localStorage.setItem(calibrationKey, JSON.stringify(value));
+    else localStorage.removeItem(calibrationKey);
+  } catch {}
+  endAlignment();
+  setStatus(value ? "Aligned" : "Reset", "ok");
+  flashBar();
+}
+function showReference(first = null) {
+  if (!active?.pong || active.waiting || performance.now() - active.last > 1100) {
+    endAlignment();
+    return;
+  }
+  const index = first ? 1 : 0;
+  const position = alignmentTargets[index];
+  alignment = { first, ready: performance.now() + Math.max(450, (active.rtt || 0) * 2 + 200) };
+  $("alignment").hidden = false;
+  bar.classList.add("aligning");
+  $("hint").textContent =
+    (first ? "2 of 2 · Bottom right" : "1 of 2 · Top left") + " — Click the tip of the remote cursor.";
+  // Only move the cursor. The overlay consumes both calibration clicks locally.
+  send({ t: "ma", x: position, y: position, b: 0, w: 0 });
+}
+$("align").onclick = () => {
+  release();
+  showReference();
+};
+$("cancelAlignment").onclick = endAlignment;
+$("resetAlignment").onclick = () => saveAlignment(null);
+$("alignment").addEventListener("click", (e) => {
+  if (e.target !== $("alignment") || !alignment || performance.now() < alignment.ready) return;
+  const point = videoPoint(screen, e);
+  if (!alignment.first) {
+    if (point.x < 0 || point.y < 0 || point.x > 0.29 || point.y > 0.29) return;
+    showReference(point);
+    return;
+  }
+  if (point.x < 0.71 || point.y < 0.71 || point.x > 1 || point.y > 1) return;
+  const fitted = fitPointer(alignment.first, point);
+  if (fitted) saveAlignment(fitted);
+  else {
+    showReference();
+    if (alignment) $("hint").textContent = "Try again — Click the remote cursor tip near the top left.";
+  }
+});
+$("alignment").addEventListener("contextmenu", (e) => e.preventDefault());
 function pointer(e, move = false, w = 0) {
-  if (mouseMode === "off" || !active?.pong || active.waiting) return;
+  if (alignment || mouseMode === "off" || !active?.pong || active.waiting) return;
   let msg;
   if (mouseMode === "rel") {
     if (document.pointerLockElement !== screen) return;
@@ -483,7 +540,7 @@ function pointer(e, move = false, w = 0) {
       b: e.buttons,
       w,
     };
-  } else msg = { t: "ma", ...absFromEvent(e), b: e.buttons, w };
+  } else msg = { t: "ma", ...mapPointer(videoPoint(screen, e), calibration), b: e.buttons, w };
   if (!move) {
     flushMotion();
     send(msg);
@@ -523,6 +580,7 @@ screen.addEventListener(
 $("mousemode").onchange = (e) => {
   release();
   mouseMode = e.target.value;
+  $("align").hidden = mouseMode !== "abs";
   e.target.blur();
   if (document.pointerLockElement) document.exitPointerLock();
 };
