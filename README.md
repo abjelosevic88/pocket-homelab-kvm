@@ -65,6 +65,11 @@ An obscured cursor, busy background or low contrast may prevent a reliable
 measurement. The last confident mapping stays in effect for the current stream.
 **Mouse: unadjusted** uses only the video rectangle.
 
+Two-finger scrolling accumulates 80 pixels of vertical movement per USB wheel
+step. Fast flicks send at most one step every 50 ms without queuing extra
+steps. Changing direction or pausing for over 200 ms clears partial movement.
+Horizontal swipes and trackpad pinch gestures send no wheel steps.
+
 ## Hardware
 
 - A Raspberry Pi 4 (or similar Linux SBC).

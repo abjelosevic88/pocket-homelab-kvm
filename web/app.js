@@ -471,6 +471,7 @@ function send(msg) {
   }
 }
 function release() {
+  scrollGesture = null;
   cancelAnimationFrame(motionFrame);
   motionFrame = 0;
   motion = null;
@@ -561,11 +562,46 @@ screen.addEventListener("pointerup", (e) => pointer(e));
 screen.addEventListener("pointercancel", release);
 document.addEventListener("pointerlockchange", release);
 screen.addEventListener("contextmenu", (e) => e.preventDefault());
+// USB wheel reports are whole notches. Trackpads send many small pixel deltas,
+// including momentum events after the fingers lift.
+let scrollGesture = null;
+function wheelStep(e) {
+  const { deltaMode, deltaX, deltaY, timeStamp } = e;
+  if (!deltaY || Math.abs(deltaX) > Math.abs(deltaY) || e.ctrlKey) {
+    scrollGesture = null;
+    return 0;
+  }
+  const direction = -Math.sign(deltaY);
+  if (deltaMode !== WheelEvent.DOM_DELTA_PIXEL) {
+    // Line and page mode already represent discrete wheel actions.
+    scrollGesture = null;
+    return direction;
+  }
+  const pixelsPerStep = 80;
+  if (
+    !scrollGesture ||
+    direction !== scrollGesture.direction ||
+    timeStamp - scrollGesture.last > 200
+  ) {
+    scrollGesture = { direction, pixels: 0, sent: -Infinity };
+  }
+  const g = scrollGesture;
+  g.last = timeStamp;
+  g.pixels += Math.min(Math.abs(deltaY), pixelsPerStep);
+  if (g.pixels < pixelsPerStep) return 0;
+  // Discard excess steps during a flick. Never queue scrolling for later.
+  g.pixels -= pixelsPerStep;
+  if (timeStamp - g.sent < 50) return 0;
+  g.sent = timeStamp;
+  return direction;
+}
 screen.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
-    pointer(e, false, e.deltaY > 0 ? -1 : 1);
+    if (!active?.pong || active.waiting || mouseMode === "off") return;
+    const step = wheelStep(e);
+    if (step) pointer(e, false, step);
   },
   { passive: false },
 );

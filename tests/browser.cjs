@@ -77,6 +77,42 @@ async function run() {
     });
     await p.waitForTimeout(120);
     assert.equal(messages.filter((m) => m.t === "ma").length, 1);
+    const steps = await p.evaluate(() => {
+      const step = (timeStamp, deltaY, deltaMode = 0) =>
+        wheelStep({ timeStamp, deltaY, deltaMode, deltaX: 0 });
+      return [
+        step(0, 79),
+        step(10, 1), // one complete notch
+        step(20, 800), // flick limited
+        step(60, 1), // no backlog
+        step(70, 78),
+        step(75, -1), // reversal starts from zero
+        step(90, -79),
+        step(140, -60),
+        step(400, -20), // new gesture
+        step(420, -60),
+        step(430, 3, 1), // lines
+        step(440, -1, 2), // pages
+      ];
+    });
+    assert.deepEqual(steps, [0, -1, 0, 0, 0, 0, 1, 0, 0, 1, -1, 1]);
+    await p.evaluate(() => {
+      const wheel = (deltaY, extra = {}) =>
+        document.querySelector("video").dispatchEvent(
+          new WheelEvent("wheel", { clientX: 640, clientY: 360, deltaY, ...extra }),
+        );
+      wheel(0, { deltaX: 100 });
+      wheel(90, { deltaX: 120 });
+      wheel(-100, { ctrlKey: true });
+      for (let i = 0; i < 80; i++) wheel(1);
+      wheel(-120);
+      wheel(60);
+      window.dispatchEvent(new Event("blur"));
+      wheel(20);
+    });
+    await p.waitForTimeout(150);
+    assert.deepEqual(messages.filter((m) => m.w).map((m) => m.w), [-1, 1]);
+    console.log("Trackpad distance, flick limit, wheel direction and release passed");
     // Feed the detector controlled images in Chromium. It must never create
     // any control messages, even when the active desktop geometry changes.
     messages.length = 0;
