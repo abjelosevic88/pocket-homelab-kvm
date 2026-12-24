@@ -87,7 +87,22 @@ func acceptsFullHD(offer *webrtc.SessionDescription) bool {
 }
 
 func acceptsFullHDHigh(offer *webrtc.SessionDescription) bool {
-	return acceptsH264Level(offer, "6400", 40)
+	return acceptsH264Level(offer, "640c", 40) || acceptsH264Level(offer, "6400", 40)
+}
+
+func selectHighProfile(offer *webrtc.SessionDescription, fps int) (string, int, bool) {
+	for _, prefix := range []string{"640c", "6400"} {
+		if fps > 30 && acceptsH264Level(offer, prefix, 42) {
+			return prefix + "2a", fps, true
+		}
+		if acceptsH264Level(offer, prefix, 40) {
+			if fps > 30 {
+				fps = 30
+			}
+			return prefix + "28", fps, true
+		}
+	}
+	return "", fps, false
 }
 
 func (s *srv) serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []byte, ip net.IP, setLive func(video.LiveControl)) error {
@@ -105,14 +120,10 @@ func (s *srv) serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config,
 	v4l2FPS := cfg.FPS
 	profile := "42e01f"
 	if cfg.FullHD() {
-		if useV4L2 && acceptsFullHDHigh(&remote) {
+		if p, f, ok := selectHighProfile(&remote, v4l2FPS); useV4L2 && ok {
 			highProfile = true
-			profile = "640028"
-			if v4l2FPS > 30 && acceptsH264Level(&remote, "6400", 42) {
-				profile = "64002a"
-			} else if v4l2FPS > 30 {
-				v4l2FPS = 30
-			}
+			profile = p
+			v4l2FPS = f
 		} else if acceptsFullHD(&remote) {
 			profile = "42e028"
 			if useV4L2 && v4l2FPS > 30 && acceptsH264Level(&remote, "42e0", 42) {

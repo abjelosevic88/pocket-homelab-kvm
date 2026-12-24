@@ -326,13 +326,20 @@ async function canReceiveDetail() {
       return false;
     }
   };
-  const [high42, base42, high, base] = await Promise.all([
+  const [high42, chigh42, base42, high, chigh, base] = await Promise.all([
     probe("64002a", 50),
+    probe("640c2a", 50),
     probe("42e02a", 50),
     probe("640028", 30),
+    probe("640c28", 30),
     probe("42e028", 30),
   ]);
-  return { high: high42 || high, base: base42 || base, high42, base42 };
+  return {
+    high: high42 || chigh42 || high || chigh,
+    base: base42 || base,
+    high42: high42 || chigh42,
+    base42,
+  };
 }
 
 function detailOffer(description) {
@@ -340,9 +347,11 @@ function detailOffer(description) {
   // Preserve the original payload IDs, profile, ICE credentials and local SDP.
   const baseLvl = cfg?.hdBase42 ? "e02a" : "e028";
   const highLvl = cfg?.hdHigh42 ? "002a" : "0028";
+  const chighLvl = cfg?.hdHigh42 ? "0c2a" : "0c28";
   const sdp = description.sdp.replace(/^a=fmtp:\d+ [^\r\n]+/gm, (line) => {
     if (!/packetization-mode=1/.test(line) || /max-recv-level=/i.test(line)) return line;
     if (/profile-level-id=42e01f/i.test(line)) return line + ";max-recv-level=" + baseLvl;
+    if (cfg?.hdHigh && /profile-level-id=640c1f/i.test(line)) return line + ";max-recv-level=" + chighLvl;
     if (cfg?.hdHigh && /profile-level-id=64001f/i.test(line)) return line + ";max-recv-level=" + highLvl;
     return line;
   });
@@ -376,14 +385,14 @@ function openRTC(a) {
       c.sdpFmtpLine?.includes("packetization-mode=1") &&
       (!a.fullHD ||
         /profile-level-id=42e0/i.test(c.sdpFmtpLine) ||
-        (cfg?.hdHigh && /profile-level-id=6400/i.test(c.sdpFmtpLine))),
+        (cfg?.hdHigh && /profile-level-id=640[0c]/i.test(c.sdpFmtpLine))),
   );
   if (a.fullHD && !codecs?.length) throw Error("No compatible H.264 decoder");
   if (codecs?.length) {
     if (a.fullHD && cfg?.hdHigh) {
       codecs.sort((x, y) => {
-        const xh = /profile-level-id=6400/i.test(x.sdpFmtpLine || "") ? 0 : 1;
-        const yh = /profile-level-id=6400/i.test(y.sdpFmtpLine || "") ? 0 : 1;
+        const xh = /profile-level-id=640[0c]/i.test(x.sdpFmtpLine || "") ? 0 : 1;
+        const yh = /profile-level-id=640[0c]/i.test(y.sdpFmtpLine || "") ? 0 : 1;
         return xh - yh;
       });
     }
@@ -594,7 +603,9 @@ async function monitor(a) {
   const poor = loss > 0.035 || a.rtt > 220 || fps < expected * 0.72 || a.jumps >= 2;
   const congested = poor || (jbMs !== null && jbMs > 40);
   a.jumps = 0;
-  a.bad = congested ? a.bad + 1 : Math.max(0, a.bad - 1);
+  // Mild jitter steers live V4L2 bitrate only; never demote to software 720p unless link is truly poor.
+  a.bad = poor ? a.bad + 1 : Math.max(0, a.bad - 1);
+  a.jbBad = congested ? (a.jbBad || 0) + 1 : Math.max(0, (a.jbBad || 0) - 1);
   a.good =
     !congested && loss < 0.01 && a.rtt < 90 && (jbMs === null || jbMs < 22) && fps >= expected * 0.9
       ? a.good + 1
@@ -602,9 +613,10 @@ async function monitor(a) {
   // On zero-copy V4L2 M2M, adapt bitrate live without restarting the encoder.
   if (a.rtc && a.fullHD && cfg.zeroCopy && a.video?.readyState === WebSocket.OPEN) {
     const ladder = [2000000, 3500000, 6000000, 10000000, 14000000];
-    if (a.bad >= 2 && a.rateIdx > 0) {
+    if (a.jbBad >= 2 && a.rateIdx > 0) {
       a.rateIdx--;
       a.bad = 0;
+      a.jbBad = 0;
       a.good = 0;
       upgradeAfter = now + 20000;
       a.video.send(JSON.stringify({ t: "bitrate", bps: ladder[a.rateIdx] }));

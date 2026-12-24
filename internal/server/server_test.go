@@ -170,6 +170,10 @@ func TestHDReceiverLimit(t *testing.T) {
 		{"64001f;max-recv-level=0020", false},
 		{"640028", true},
 		{"640032", true},
+		{"640c1f", false},
+		{"640c1f;max-recv-level=0c28", true},
+		{"640c1f;max-recv-level=0c2a", true},
+		{"640c2a", true},
 		{"42e028", false},
 	} {
 		const header = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 108\r\na=rtpmap:108 H264/90000\r\na=fmtp:108 packetization-mode=1;profile-level-id="
