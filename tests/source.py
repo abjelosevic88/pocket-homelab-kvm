@@ -6,4 +6,4 @@ import sys
 args = sys.argv[1:]
 args = args[args.index("-vf"):]
 os.execvp("ffmpeg", ["ffmpeg", "-nostdin", "-loglevel", "error", "-re", "-f", "lavfi",
-                     "-i", "testsrc2=size=1280x720:rate=30", *args])
+                     "-i", "testsrc2=size=1268x720:rate=30,pad=1280:720:6:0:black", *args])

@@ -96,7 +96,6 @@ function socket(path) {
   return new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + path);
 }
 function dispose() {
-  endAlignment();
   const a = active;
   if (!a) return;
   release();
@@ -153,6 +152,7 @@ function start(retry) {
     rtt: null,
     queue: [],
     pending: 0,
+    pointer: new AutoPointer(),
   });
   setStatus("Connecting…");
   const query = new URLSearchParams({
@@ -194,6 +194,7 @@ function start(retry) {
 function painted(a) {
   a.frames++;
   a.last = performance.now();
+  if (mouseMode === "abs" && !document.hidden) a.pointer.frame(screen, a.last);
   if (a.input) return;
   const input = (a.input = socket("/ws/input?id=" + viewer));
   input.onopen = () => {
@@ -331,7 +332,6 @@ async function monitor(a) {
   }
   if (now - a.last > 1100) {
     if (a.pong && !a.waiting) release();
-    endAlignment();
     a.waiting = true;
     setStatus("Waiting for video");
   } else if (a.pong) {
@@ -396,7 +396,7 @@ async function monitor(a) {
   a.jumps = 0;
   a.bad = poor ? a.bad + 1 : Math.max(0, a.bad - 1);
   a.good = !poor && loss < 0.01 && a.rtt < 90 && fps >= expected * 0.9 ? a.good + 1 : 0;
-  if (alignment || now - lastChange < 9000) return;
+  if (now - lastChange < 9000) return;
   if (a.bad >= 3 && level > 0) {
     level--;
     upgradeAfter = now + 120000;
@@ -413,11 +413,15 @@ function send(msg) {
   if (a?.input?.readyState !== WebSocket.OPEN) return;
   if (msg.t !== "kr" && msg.t !== "ping" && performance.now() - a.last > 1100) return;
   a.input.send(JSON.stringify(msg));
+  if (msg.t === "ma" && mouseMode === "abs") {
+    a.pointer.observe(msg, performance.now(), Math.max(300, (a.rtt || 0) + 200, (a.delay || 0) + 100));
+  }
 }
 function release() {
   cancelAnimationFrame(motionFrame);
   motionFrame = 0;
   motion = null;
+  active?.pointer.resetMotion();
   send({ t: "kr" });
 }
 function flushMotion() {
@@ -432,10 +436,7 @@ function motionTick() {
   if (active?.input?.bufferedAmount > 2048) motionFrame = requestAnimationFrame(motionTick);
   else flushMotion();
 }
-window.addEventListener("blur", () => {
-  endAlignment();
-  release();
-});
+window.addEventListener("blur", release);
 window.addEventListener("pagehide", () => idle("Disconnected", true));
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) release();
@@ -454,82 +455,14 @@ window.addEventListener("online", () => {
 const passthrough = new Set(["F5", "F11", "F12"]);
 for (const event of ["keydown", "keyup"]) {
   window.addEventListener(event, (e) => {
-    if (alignment) {
-      if (e.code === "Escape") {
-        e.preventDefault();
-        endAlignment();
-      }
-      return;
-    }
     if (!active?.pong || e.target.closest?.("input,select,button")) return;
     if (!kbLocked && passthrough.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) send({ t: "k", a: event === "keydown" ? "d" : "u", c: e.code });
   });
 }
-const calibrationKey = "kvm.pointer.v1";
-let calibration = null,
-  alignment = null;
-try {
-  const saved = JSON.parse(localStorage.getItem(calibrationKey));
-  if (validPointer(saved)) calibration = saved;
-} catch {}
-
-function endAlignment() {
-  alignment = null;
-  $("alignment").hidden = true;
-  bar.classList.remove("aligning");
-}
-function saveAlignment(value) {
-  calibration = value;
-  try {
-    if (value) localStorage.setItem(calibrationKey, JSON.stringify(value));
-    else localStorage.removeItem(calibrationKey);
-  } catch {}
-  endAlignment();
-  setStatus(value ? "Aligned" : "Reset", "ok");
-  flashBar();
-}
-function showReference(first = null) {
-  if (!active?.pong || active.waiting || performance.now() - active.last > 1100) {
-    endAlignment();
-    return;
-  }
-  const index = first ? 1 : 0;
-  const position = alignmentTargets[index];
-  alignment = { first, ready: performance.now() + Math.max(450, (active.rtt || 0) * 2 + 200) };
-  $("alignment").hidden = false;
-  bar.classList.add("aligning");
-  $("hint").textContent =
-    (first ? "2 of 2 · Bottom right" : "1 of 2 · Top left") + " — Click the tip of the remote cursor.";
-  // Only move the cursor. The overlay consumes both calibration clicks locally.
-  send({ t: "ma", x: position, y: position, b: 0, w: 0 });
-}
-$("align").onclick = () => {
-  release();
-  showReference();
-};
-$("cancelAlignment").onclick = endAlignment;
-$("resetAlignment").onclick = () => saveAlignment(null);
-$("alignment").addEventListener("click", (e) => {
-  if (e.target !== $("alignment") || !alignment || performance.now() < alignment.ready) return;
-  const point = videoPoint(screen, e);
-  if (!alignment.first) {
-    if (point.x < 0 || point.y < 0 || point.x > 0.29 || point.y > 0.29) return;
-    showReference(point);
-    return;
-  }
-  if (point.x < 0.71 || point.y < 0.71 || point.x > 1 || point.y > 1) return;
-  const fitted = fitPointer(alignment.first, point);
-  if (fitted) saveAlignment(fitted);
-  else {
-    showReference();
-    if (alignment) $("hint").textContent = "Try again — Click the remote cursor tip near the top left.";
-  }
-});
-$("alignment").addEventListener("contextmenu", (e) => e.preventDefault());
 function pointer(e, move = false, w = 0) {
-  if (alignment || mouseMode === "off" || !active?.pong || active.waiting) return;
+  if (mouseMode === "off" || !active?.pong || active.waiting) return;
   let msg;
   if (mouseMode === "rel") {
     if (document.pointerLockElement !== screen) return;
@@ -540,7 +473,13 @@ function pointer(e, move = false, w = 0) {
       b: e.buttons,
       w,
     };
-  } else msg = { t: "ma", ...mapPointer(videoPoint(screen, e), calibration), b: e.buttons, w };
+  } else
+    msg = {
+      t: "ma",
+      ...mapPointer(videoPoint(screen, e), mouseMode === "abs" ? active.pointer.bounds : null),
+      b: e.buttons,
+      w,
+    };
   if (!move) {
     flushMotion();
     send(msg);
@@ -580,7 +519,7 @@ screen.addEventListener(
 $("mousemode").onchange = (e) => {
   release();
   mouseMode = e.target.value;
-  $("align").hidden = mouseMode !== "abs";
+
   e.target.blur();
   if (document.pointerLockElement) document.exitPointerLock();
 };

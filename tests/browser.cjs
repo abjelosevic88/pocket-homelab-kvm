@@ -37,6 +37,13 @@ async function run() {
     await p.click("#connect");
     await p.waitForFunction(() => document.getElementById("stats").textContent.includes("WebRTC"));
     assert.equal(await p.locator("video").evaluate((v) => v.videoHeight), 720);
+    async function checkEncodedBorders() {
+      await p.waitForFunction(() => active.pointer.samples >= 5);
+      const inset = await p.evaluate(() => active.pointer.bounds.x?.[0] * 1280);
+      console.log("Encoded inset", inset);
+      assert(Math.abs(inset - 6) <= 1, "compressed side borders were not detected");
+    }
+    await checkEncodedBorders();
     console.log("WebRTC rendered");
     const messages = [];
     p.on("websocket", (ws) => {
@@ -44,6 +51,7 @@ async function run() {
         ws.on("framesent", (f) => messages.push(JSON.parse(f.payload)));
     });
     await p.selectOption("#transport", "mp4", { force: true });
+    await checkEncodedBorders();
     await p.waitForFunction(() => document.querySelector("video").currentTime > 15);
     assert.match(await p.textContent("#stats"), /WebSocket/);
     console.log("MP4 passed the 12s buffer trim");
@@ -53,25 +61,66 @@ async function run() {
     });
     await p.waitForTimeout(120);
     assert.equal(messages.filter((m) => m.t === "ma").length, 1);
-    // Simulate a mirrored desktop inset five CSS pixels at each horizontal edge.
-    // Both calibration clicks must stay inside this browser.
+    // Feed the detector controlled images in Chromium. It must never create
+    // any control messages, even when the active desktop geometry changes.
     messages.length = 0;
-    await p.evaluate(() => document.getElementById("align").click());
-    await p.waitForTimeout(600);
-    await p.mouse.click(132, 72);
-    await p.waitForTimeout(600);
-    await p.mouse.click(1148, 648);
-    await p.waitForSelector("#alignment", { state: "hidden" });
-    await p.waitForTimeout(80);
-    const refs = messages.filter((m) => m.t === "ma");
-    assert.deepEqual(
-      refs.map((m) => [m.x, m.y, m.b]),
-      [
-        [0.1, 0.1, 0],
-        [0.9, 0.9, 0],
-      ],
-    );
-    assert.equal(await p.evaluate(() => !!localStorage.getItem(calibrationKey)), true);
+    const detected = await p.evaluate(() => {
+      const video = document.createElement("canvas");
+      video.width = video.videoWidth = 1280;
+      video.height = video.videoHeight = 720;
+      video.readyState = 4;
+      const ctx = video.getContext("2d");
+      const paint = (x, y, right = x) => {
+        ctx.fillStyle = "black";
+        ctx.fillRect(0, 0, 1280, 720);
+        ctx.fillStyle = "#777";
+        ctx.fillRect(x, y, 1280 - x - right, 720 - y * 2);
+      };
+      const probe = (x, y, right = x) => {
+        const tracker = new AutoPointer();
+        paint(x, y, right);
+        for (let i = 0; i < 5; i++) tracker.frame(video, i * 300);
+        return tracker.bounds;
+      };
+      const borders = probe(5, 0);
+      const ambiguous = probe(12, 0, 0);
+      const dark = probe(640, 360);
+      const letterbox = probe(0, 48);
+      const tracker = new AutoPointer();
+      let t = 0;
+      paint(0, 0);
+      for (; t < 1500; t += 300) tracker.frame(video, t);
+      // No black bars. The remote arrow moves across a desktop with a
+      // four-pixel horizontal and two-pixel vertical scale error.
+      for (const pos of [0.1, 0.9, 0.2, 0.8, 0.15, 0.85, 0.3]) {
+        const sent = { t: "ma", x: pos, y: pos, b: 0, w: 0 };
+        tracker.observe(sent, t, 300);
+        paint(0, 0);
+        ctx.fillStyle = "#fff";
+        const x = Math.round(4 + 1272 * pos),
+          y = Math.round(2 + 716 * pos);
+        for (let i = 0; i < 18; i++) ctx.fillRect(x, y + i, Math.min(i + 1, 18 - i), 1);
+        tracker.frame(video, t + 350);
+        t += 500;
+      }
+      const learned = JSON.parse(JSON.stringify(tracker.bounds));
+      tracker.observe({ t: "ma", x: 0.3, y: 0.2, b: 1 }, t, 300);
+      paint(80, 0);
+      for (let i = 0; i < 6; i++) tracker.frame(video, t + 5000 * (1 + i));
+      const dragging = tracker.bounds;
+      // Use the measured bounds for the WebSocket coordinate checks below.
+      active.pointer.bounds = borders;
+      active.pointer.nextProbe = Infinity;
+      return { borders, ambiguous, dark, letterbox, learned, dragging };
+    });
+    assert.equal(detected.borders.x[0] * 1280, 5);
+    assert.equal(detected.letterbox.y[0] * 720, 48);
+    assert.equal(detected.ambiguous.x, undefined);
+    assert.deepEqual(detected.dark, {});
+    assert(Math.abs(detected.learned.x[0] * 1280 - 4) <= 1, JSON.stringify(detected));
+    assert(Math.abs(detected.learned.y[0] * 720 - 2) <= 1, JSON.stringify(detected));
+    assert.deepEqual(detected.dragging, detected.learned);
+    assert.equal(messages.filter((m) => m.t === "ma").length, 0);
     async function checkPoints(points) {
       for (const [x, y, expectedX, expectedY] of points) {
         const before = messages.length;
@@ -103,14 +152,12 @@ async function run() {
       [132, 112, 0.1, 0.1],
       [1275, 759, 1, 1],
     ]);
-    await p.evaluate(() => document.getElementById("align").click());
-    await p.click("#resetAlignment");
-    assert.equal(await p.evaluate(() => localStorage.getItem(calibrationKey)), null);
+    await p.selectOption("#mousemode", "raw", { force: true });
     await checkPoints([
       [0, 400, 0, 0.5],
       [1279, 400, 1, 0.5],
     ]);
-    console.log("Cursor alignment, letterboxing, reset and local-only clicks passed");
+    console.log("Automatic cursor alignment, letterboxing, passive motion and unadjusted mode passed");
     // Silently stop video delivery. The presentation watchdog must restart it.
     await p.evaluate(() => {
       active.video.onmessage = null;

@@ -47,11 +47,15 @@ Fullscreen keyboard capture depends on browser support and permission.
 
 ### Pointer alignment
 
-In absolute mouse mode, choose **Align cursor** if the two pointers drift apart
-toward the edges. Click the tip of the stationary remote pointer near the top left,
-then again near the bottom right. Only pointer moves are sent to the target during
-alignment. The browser saves the result for this site and scales it with the video.
-Use **Align cursor → Reset** to remove the adjustment, or Escape to cancel.
+**Mouse: auto** is the default. It accounts for the displayed video rectangle,
+checks for consistent black margins inside the captured picture and refines scale
+from ordinary cursor movements across the screen. No setup clicks or generated
+pointer movements are required. Analysis runs in the viewing browser. Sampled
+pixels are held temporarily in memory and never sent back to the server.
+
+An obscured cursor, busy background or low contrast may prevent a reliable
+measurement. The last confident mapping stays in effect for the current stream.
+**Mouse: unadjusted** uses only the video rectangle.
 
 ## Hardware
 
