@@ -24,6 +24,7 @@ body {
 #stage {
   position: fixed;
   inset: 0;
+  overflow: hidden;
   background: #000;
 }
 #screen {
@@ -34,6 +35,9 @@ body {
   display: block;
   position: absolute;
   inset: 0;
+}
+#screen.fill {
+  object-fit: fill;
 }
 .overlay {
   position: fixed;

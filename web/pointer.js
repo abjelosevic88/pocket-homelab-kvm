@@ -7,8 +7,10 @@ function videoPoint(video, e) {
   const vw = video.videoWidth || r.width,
     vh = video.videoHeight || r.height;
   const scale = Math.min(r.width / vw, r.height / vh);
-  const width = vw * scale,
-    height = vh * scale;
+  // The bounding rect already includes the zoom that hides encoded margins.
+  const fill = video.classList.contains("fill");
+  const width = fill ? r.width : vw * scale,
+    height = fill ? r.height : vh * scale;
   return {
     x: 0.5 + (e.clientX - r.left - r.width / 2) / width,
     y: 0.5 + (e.clientY - r.top - r.height / 2) / height,
@@ -23,7 +25,8 @@ function mapPointer(point, calibration) {
     const pos = (value - lo) / (hi - lo);
     // The right/bottom bounding edges are exclusive. Snap the last reachable
     // CSS pixel on both sides to the HID endpoint, keeping the center fixed.
-    const pixel = 1 / (size * (hi - lo));
+    // Allow for subpixel rounding in the browser's transformed rectangle.
+    const pixel = 1.001 / (size * (hi - lo));
     if (pos <= pixel) return 0;
     if (pos >= 1 - pixel) return 1;
     return pos;

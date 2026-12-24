@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=8" />
+    <link rel="stylesheet" href="style.css?v=9" />
   </head>
   <body>
     <div id="stage">
@@ -39,6 +39,11 @@
       <span id="status">idle</span>
       <span id="stats" title="Rendered frames, received video bitrate and input round-trip time"></span>
       <span class="spacer"></span>
+      <select id="view" aria-label="Display size" title="Fill stretches the desktop. Fit preserves its proportions.">
+        <option value="fill">Fill window</option>
+        <option value="fit">Fit desktop</option>
+        <option value="original">Original frame</option>
+      </select>
       <select id="quality" aria-label="Quality">
         <option value="auto">Auto quality</option>
         <option value="detail">1080p · Detail</option>
@@ -64,7 +69,7 @@
       <button id="logout">Sign out</button>
     </div>
 
-    <script src="pointer.js?v=8"></script>
-    <script src="app.js?v=10"></script>
+    <script src="pointer.js?v=9"></script>
+    <script src="app.js?v=11"></script>
   </body>
 </html>

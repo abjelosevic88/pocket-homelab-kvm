@@ -16,6 +16,48 @@ let viewer,
   kbLocked = false;
 let motion, motionFrame, barTimer;
 
+const view = $("view");
+let preferredView;
+try {
+  preferredView = localStorage.getItem("kvm.view");
+} catch {}
+
+function sizeDesktop() {
+  const mode = preferredView || (innerWidth >= innerHeight ? "fill" : "fit");
+  if (view.value !== mode) view.value = mode;
+  screen.classList.toggle("fill", mode === "fill");
+  const w = screen.videoWidth,
+    h = screen.videoHeight;
+  const tracker = active?.pointer;
+  if (mode === "original" || !w || !h || tracker?.width !== w || tracker.height !== h || tracker.disabled) {
+    screen.style.transform = "";
+    return;
+  }
+  // Trim only stable, symmetric video margins. Never zoom from cursor estimates.
+  const x = tracker.edges.x?.base || 0,
+    y = tracker.edges.y?.base || 0;
+  const width = w - 2 * x,
+    height = h - 2 * y;
+  if (mode === "fill") {
+    screen.style.transform = `scale(${w / width}, ${h / height})`;
+  } else {
+    const original = Math.min(innerWidth / w, innerHeight / h);
+    const fit = Math.min(innerWidth / width, innerHeight / height);
+    screen.style.transform = `scale(${fit / original})`;
+  }
+}
+view.onchange = () => {
+  preferredView = view.value;
+  try {
+    localStorage.setItem("kvm.view", preferredView);
+  } catch {}
+  view.blur();
+  sizeDesktop();
+};
+window.addEventListener("resize", sizeDesktop);
+screen.addEventListener("resize", sizeDesktop);
+sizeDesktop();
+
 function setStatus(text, color = "wait") {
   $("status").textContent = text;
   $("dot").className = "dot " + color;
@@ -101,6 +143,7 @@ function dispose() {
   if (!a) return;
   release();
   active = null;
+  sizeDesktop();
   clearInterval(a.timer);
   if (a.callback) screen.cancelVideoFrameCallback(a.callback);
   a.input?.close();
@@ -201,7 +244,11 @@ function start(retry) {
 function painted(a) {
   a.frames++;
   a.last = performance.now();
-  if (mouseMode === "abs" && !document.hidden) a.pointer.frame(screen, a.last);
+  if (!document.hidden && (mouseMode === "abs" || view.value !== "original")) {
+    const samples = a.pointer.samples;
+    a.pointer.frame(screen, a.last);
+    if (samples !== a.pointer.samples) sizeDesktop();
+  }
   if (a.input) return;
   const input = (a.input = socket("/ws/input?id=" + viewer));
   input.onopen = () => {

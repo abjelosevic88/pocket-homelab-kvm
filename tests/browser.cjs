@@ -44,6 +44,9 @@ async function run() {
       assert(Math.abs(inset - 6) <= 1, "compressed side borders were not detected");
     }
     await checkEncodedBorders();
+    assert.equal(await p.inputValue("#view"), "fill");
+    const rect = await p.locator("video").boundingBox();
+    assert(Math.abs(rect.width - (1280 * 1280) / (1280 - 12)) < 3, "encoded side bars still visible");
     console.log("WebRTC rendered");
     await p.selectOption("#quality", "detail", { force: true });
     await p.waitForFunction(
@@ -186,6 +189,41 @@ async function run() {
         );
       }
     }
+    // A mirrored 1120x720 desktop in a 1280x720 frame on a wide display.
+    await p.evaluate(() => {
+      window.previousVideo = active.video;
+      active.pointer.edges = { x: { base: 80 } };
+      active.pointer.bounds = { x: [80 / 1280, 1 - 80 / 1280] };
+      sizeDesktop();
+    });
+    await p.setViewportSize({ width: 1720, height: 840 });
+    await checkPoints([
+      [0, 420, 0, 0.5],
+      [860, 420, 0.5, 0.5],
+      [1719, 839, 1, 1],
+      [172, 84, 0.1, 0.1],
+    ]);
+    await p.selectOption("#view", "fit", { force: true });
+    await checkPoints([
+      [860, 420, 0.5, 0.5],
+      [412, 210, 0.5 - 448 / ((1120 * 840) / 720), 0.25],
+    ]);
+    await p.setViewportSize({ width: 1400, height: 900 });
+    await p.waitForFunction(
+      () => Math.abs(document.querySelector("video").getBoundingClientRect().width - 1600) < 0.1,
+    );
+    await checkPoints([
+      [140, 90, 0.1, 0.1],
+      [1399, 899, 1, 1],
+    ]);
+    assert(await p.evaluate(() => active.video === window.previousVideo));
+    assert.equal(await p.evaluate(() => localStorage.getItem("kvm.view")), "fit");
+    await p.selectOption("#view", "original", { force: true });
+    await p.evaluate(() => {
+      active.pointer.bounds = { x: [5 / 1280, 1 - 5 / 1280] };
+    });
+    await p.setViewportSize({ width: 1280, height: 720 });
+    console.log("Fill, fit, resize and pointer mapping without reconnect passed");
     await checkPoints([
       [5, 360, 0, 0.5],
       [640, 360, 0.5, 0.5],

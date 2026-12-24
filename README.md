@@ -53,6 +53,15 @@ and input round-trip time. Video timing shows a browser estimate when available,
 or the local MP4 buffer depth. Neither measures the full click-to-screen delay.
 Fullscreen keyboard capture depends on browser support and permission.
 
+### Display size
+
+**Fill window** fills the available space in landscape. It may stretch the
+desktop when the window has different proportions. **Fit desktop** keeps the
+original proportions and is the default in portrait. Both modes automatically
+remove detected black margins around a mirrored display. **Original frame**
+shows the entire HDMI signal, including any margins. The browser remembers your
+selection. Switching views leaves the stream and capture resolution unchanged.
+
 ### Pointer alignment
 
 **Mouse: auto** is the default. It accounts for the displayed video rectangle,
