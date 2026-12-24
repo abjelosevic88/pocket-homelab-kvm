@@ -128,6 +128,20 @@ clears it after two minutes. Only share text you are allowed to transfer.
 Neither page monitors the system clipboard. Copying to the local clipboard
 may also add the text to your clipboard history.
 
+### Record the remote Mac’s screen
+
+Open the KVM controls and click **Record** to send **⇧⌘5** to the remote
+Mac. Choose **Record Entire Screen** or **Record Selected Portion**. In
+**Options**, choose a local folder on that Mac, then click **Record** in
+the macOS toolbar. Use the Stop button in the Mac’s menu bar to finish.
+Disconnecting the viewer does not stop a recording started by macOS.
+
+The KVM button only sends the keyboard shortcut. The Pi and the viewing
+browser do not save or transfer the recording. To reuse the video on the
+remote Mac, select the saved file in Finder and press **⌘C**. Focus an
+app that accepts video files and press **⌥⌘V** through the viewer, or use
+the app’s file picker.
+
 ### Pasting images
 
 Open **Images** on the viewer toolbar. For a screenshot of the remote Mac,

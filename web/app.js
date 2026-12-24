@@ -767,6 +767,11 @@ function shortcutSent(a, msg) {
     pasteNotice("Drag to capture. Attach the saved file with the chat’s + button.");
   }
 }
+// Open the remote Mac's own toolbar. macOS handles selection, recording and saving.
+$("recordMac").onclick = () => {
+  toggleBar(false);
+  macShortcut("recordControls");
+};
 $("captureArea").onclick = () => macShortcut("area");
 $("captureScreen").onclick = () => macShortcut("screen");
 $("saveArea").onclick = () => macShortcut("saveArea");

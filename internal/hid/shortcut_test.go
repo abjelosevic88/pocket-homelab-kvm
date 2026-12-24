@@ -12,7 +12,7 @@ func TestMacShortcuts(t *testing.T) {
 		mods, key byte
 	}{
 		{"area", 11, 33}, {"screen", 11, 32}, {"saveArea", 10, 33},
-		{"paste", 8, 25}, {"copy", 8, 6},
+		{"paste", 8, 25}, {"copy", 8, 6}, {"recordControls", 10, 34},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			f, err := os.CreateTemp(t.TempDir(), "keyboard")

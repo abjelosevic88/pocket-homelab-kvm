@@ -16,6 +16,9 @@ func (k *Keyboard) MacShortcut(ctx context.Context, action string) (err error) {
 		key = usage["KeyV"]
 	case "copy":
 		key = usage["KeyC"]
+	case "recordControls":
+		mods |= modBit["ShiftLeft"]
+		key = usage["Digit5"]
 	case "area", "screen", "saveArea":
 		mods |= modBit["ShiftLeft"]
 		if action != "saveArea" {
