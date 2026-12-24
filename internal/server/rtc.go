@@ -8,6 +8,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/abjelosevic88/pocket-homelab-kvm/internal/video"
@@ -17,7 +19,7 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// x264 writes a four-byte start code before each access unit delimiter.
+// Both encoder paths write a four-byte start code before each access unit delimiter.
 // Keep all slices, SPS and PPS together for one RTP timestamp and one marker.
 func splitPictures(data []byte, atEOF bool) (int, []byte, error) {
 	if len(data) > 5 {
@@ -31,6 +33,49 @@ func splitPictures(data []byte, atEOF bool) (int, []byte, error) {
 	return 0, nil, nil
 }
 
+// A browser may signal level 3.1 by default but explicitly support receiving
+// level 4.0. RFC 6184 max-recv-level includes the constraint byte and level.
+func acceptsFullHD(offer *webrtc.SessionDescription) bool {
+	desc, err := offer.Unmarshal()
+	if err != nil {
+		return false
+	}
+	for _, media := range desc.MediaDescriptions {
+		if media.MediaName.Media != "video" {
+			continue
+		}
+		for _, format := range media.MediaName.Formats {
+			pt, err := strconv.ParseUint(format, 10, 8)
+			if err != nil {
+				continue
+			}
+			codec, err := desc.GetCodecForPayloadType(uint8(pt))
+			if err != nil || !strings.EqualFold(codec.Name, "H264") {
+				continue
+			}
+			params := map[string]string{}
+			for _, kv := range strings.Split(strings.ToLower(codec.Fmtp), ";") {
+				key, value, _ := strings.Cut(strings.TrimSpace(kv), "=")
+				params[key] = value
+			}
+			profile := params["profile-level-id"]
+			if params["packetization-mode"] != "1" || len(profile) != 6 || !strings.HasPrefix(profile, "42e0") {
+				continue
+			}
+			for _, v := range []string{profile[2:], params["max-recv-level"]} {
+				if len(v) != 4 || !strings.HasPrefix(v, "e0") {
+					continue
+				}
+				level, err := strconv.ParseUint(v[2:], 16, 8)
+				if err == nil && level >= 40 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []byte, ip net.IP) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -40,6 +85,13 @@ func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []
 	}
 	if remote.Type != webrtc.SDPTypeOffer {
 		return errors.New("expected SDP offer")
+	}
+	profile := "42e01f"
+	if cfg.FullHD() {
+		if !acceptsFullHD(&remote) {
+			return errors.New("no 1080p H.264 receive capability")
+		}
+		profile = "42e028"
 	}
 	var se webrtc.SettingEngine
 	// Only advertise the address serving the KVM. No public STUN or TURN servers.
@@ -70,7 +122,7 @@ func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []
 			cancel()
 		}
 	})
-	cap := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"}
+	cap := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=" + profile}
 	track, err := webrtc.NewTrackLocalStaticRTP(cap, "screen", "kvm")
 	if err != nil {
 		return err

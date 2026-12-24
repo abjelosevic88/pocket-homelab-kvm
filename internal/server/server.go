@@ -50,7 +50,11 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("/api/session", s.session)
 	mux.HandleFunc("GET /api/config", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"relative": s.Mouse.HasRel(), "rtc": s.Video.CanRTC(), "fps": s.Video.FPS})
+		detail, _ := s.Video.Profile("detail")
+		json.NewEncoder(w).Encode(map[string]any{
+			"relative": s.Mouse.HasRel(), "rtc": s.Video.CanRTC(), "fps": s.Video.FPS, "fullHD": s.Video.FullHD(),
+			"detailHardware": detail.RTCEncoder() == "h264_v4l2m2m",
+		})
 	}))
 	mux.HandleFunc("GET /ws/video", s.guard(s.video))
 	mux.HandleFunc("GET /ws/input", s.guard(s.input))

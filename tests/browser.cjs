@@ -45,12 +45,28 @@ async function run() {
     }
     await checkEncodedBorders();
     console.log("WebRTC rendered");
+    await p.selectOption("#quality", "detail", { force: true });
+    await p.waitForFunction(
+      () =>
+        active?.rtc &&
+        active.pong &&
+        document.querySelector("video").videoHeight === 1080 &&
+        document.querySelector("video").currentTime > 2,
+    );
+    assert.equal(await p.locator("video").evaluate((v) => v.videoWidth), 1920);
+    assert.match(await p.textContent("#stats"), /WebRTC.*1080p/);
+    console.log("Full HD WebRTC rendered");
+    await p.selectOption("#transport", "mp4", { force: true });
+    await p.waitForFunction(
+      () => active && !active.rtc && active.pong && document.querySelector("video").videoHeight === 1080,
+    );
     const messages = [];
     p.on("websocket", (ws) => {
       if (ws.url().includes("/ws/input"))
         ws.on("framesent", (f) => messages.push(JSON.parse(f.payload)));
     });
-    await p.selectOption("#transport", "mp4", { force: true });
+    await p.selectOption("#quality", "balanced", { force: true });
+    await p.waitForFunction(() => document.querySelector("video").videoHeight === 720);
     await checkEncodedBorders();
     await p.waitForFunction(() => document.querySelector("video").currentTime > 15);
     assert.match(await p.textContent("#stats"), /WebSocket/);

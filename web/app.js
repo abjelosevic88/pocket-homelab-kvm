@@ -58,6 +58,7 @@ $("login").onsubmit = async (e) => {
     }
     cfg = await config();
     if (!cfg) return idle("Enter your Pi access key.", false);
+    cfg.hdRTC = cfg.rtc && !!window.RTCPeerConnection && (await canReceiveDetail());
     $("mousemode").querySelector('[value="rel"]').disabled = !cfg.relative;
     if (!cfg.relative && mouseMode === "rel") mouseMode = $("mousemode").value = "abs";
     $("idle").classList.add("hidden");
@@ -138,10 +139,16 @@ function recover(a, reason) {
 function start(retry) {
   dispose();
   const now = performance.now();
+  const fullHD = level === 3 || (level === 2 && cfg.fullHD);
   const rtc =
-    level < 3 && cfg.rtc && !!window.RTCPeerConnection && !fallback && $("transport").value !== "mp4";
+    (!fullHD || cfg.hdRTC) &&
+    cfg.rtc &&
+    !!window.RTCPeerConnection &&
+    !fallback &&
+    $("transport").value !== "mp4";
   const a = (active = {
     rtc,
+    fullHD,
     started: now,
     tick: now,
     last: now,
@@ -212,12 +219,52 @@ function painted(a) {
     }
   };
 }
+// Chrome often advertises a default level of 3.1 even with a 1080p decoder.
+// Only extend the receiving limit when the browser confirms the exact mode.
+async function canReceiveDetail() {
+  try {
+    const video = {
+      contentType: "video/H264;profile-level-id=42e028;packetization-mode=1",
+      width: 1920,
+      height: 1080,
+      bitrate: 5000000,
+      framerate: 30,
+    };
+    const info = await Promise.race([
+      navigator.mediaCapabilities.decodingInfo({ type: "webrtc", video }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 1200)),
+    ]);
+    return !!info?.supported;
+  } catch {
+    return false;
+  }
+}
+
+function detailOffer(description) {
+  // RFC 6184 defines max-recv-level as profile-iop followed by level_idc.
+  // Preserve the original payload IDs, profile, ICE credentials and local SDP.
+  const sdp = description.sdp.replace(/^a=fmtp:\d+ [^\r\n]+/gm, (line) => {
+    if (
+      !/profile-level-id=42e01f/i.test(line) ||
+      !/packetization-mode=1/.test(line) ||
+      /max-recv-level=/i.test(line)
+    )
+      return line;
+    return line + ";max-recv-level=e028";
+  });
+  return { type: description.type, sdp };
+}
+
 function openRTC(a) {
   const pc = (a.pc = new RTCPeerConnection({ iceServers: [] }));
   const rx = pc.addTransceiver("video", { direction: "recvonly" });
   const codecs = RTCRtpReceiver.getCapabilities?.("video")?.codecs.filter(
-    (c) => c.mimeType.toLowerCase() === "video/h264" && c.sdpFmtpLine?.includes("packetization-mode=1"),
+    (c) =>
+      c.mimeType.toLowerCase() === "video/h264" &&
+      c.sdpFmtpLine?.includes("packetization-mode=1") &&
+      (!a.fullHD || /profile-level-id=42e0/i.test(c.sdpFmtpLine)),
   );
+  if (a.fullHD && !codecs?.length) throw Error("No compatible H.264 decoder");
   if (codecs?.length) rx.setCodecPreferences?.(codecs);
   pc.ontrack = (e) => {
     if (a !== active) return;
@@ -231,7 +278,8 @@ function openRTC(a) {
     try {
       await pc.setLocalDescription(await pc.createOffer());
       // The browser initiates checks against the server's gathered candidates.
-      if (a === active) a.video.send(JSON.stringify(pc.localDescription));
+      if (a === active)
+        a.video.send(JSON.stringify(a.fullHD ? detailOffer(pc.localDescription) : pc.localDescription));
     } catch {
       recover(a, "Offer failed");
     }
@@ -379,7 +427,7 @@ async function monitor(a) {
   const timing =
     a.delay != null ? a.delay + " ms video estimate" : buffer != null ? buffer + " ms buffered" : "";
   $("stats").textContent = [
-    a.rtc ? "WebRTC" : "WebSocket",
+    a.rtc ? (a.fullHD && cfg.detailHardware ? "WebRTC · HW" : "WebRTC") : "WebSocket",
     screen.videoHeight + "p",
     fps + " fps",
     rate.toFixed(2) + " Mb/s",
@@ -400,7 +448,12 @@ async function monitor(a) {
   if (a.bad >= 3 && level > 0) {
     level--;
     upgradeAfter = now + 120000;
-  } else if (level < 3 && a.good >= 45 && now > upgradeAfter && (level < 2 || (!a.rtc && a.rtt < 35))) {
+  } else if (
+    level < 3 &&
+    a.good >= 45 &&
+    now > upgradeAfter &&
+    (level < 2 || (a.rtt < 35 && (!a.rtc || cfg.hdRTC)))
+  ) {
     level++;
   } else return;
   lastChange = now;

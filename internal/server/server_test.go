@@ -14,6 +14,7 @@ import (
 
 	"github.com/abjelosevic88/pocket-homelab-kvm/internal/video"
 	"github.com/coder/websocket"
+	"github.com/pion/webrtc/v4"
 )
 
 func TestPictures(t *testing.T) {
@@ -121,5 +122,26 @@ func TestViewerHandoff(t *testing.T) {
 	}
 	if _, _, err := second.Read(ctx); err != nil {
 		t.Fatal("active session cancelled", err)
+	}
+}
+
+func TestHDReceiverLimit(t *testing.T) {
+	for _, tc := range []struct {
+		params string
+		ok     bool
+	}{
+		{"42e01f", false},
+		{"42e01f;max-recv-level=e028", true},
+		{"42e01f;max-recv-level=e020", false},
+		{"42e028", true},
+		{"42e02a", true},
+		{"640028", false},
+		{"42e01f;max-recv-level=28", false},
+	} {
+		const header = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 108\r\na=rtpmap:108 H264/90000\r\na=fmtp:108 packetization-mode=1;profile-level-id="
+		offer := webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: header + tc.params + "\r\n"}
+		if acceptsFullHD(&offer) != tc.ok {
+			t.Error(tc.params)
+		}
 	}
 }

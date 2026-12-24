@@ -36,9 +36,17 @@ snapshot. Opening a new viewer replaces the old controller.
 
 Auto starts at Balanced. Persistent loss, low displayed frame rate, delayed input
 or repeated buffer jumps reduce quality. A sustained healthy connection can raise it.
-A quality change restarts the encoder briefly. WebRTC uses constrained baseline level
-3.1 up to 720p30. Detail always uses WebSocket video. The optional hardware
-encoder also uses WebSocket video and needs board-specific testing.
+A quality change restarts the encoder briefly. Detail uses WebRTC when the
+browser confirms H.264 constrained baseline level 4.0 decoding at 1080p30.
+Lower profiles use level 3.1. Select **1080p · Detail** and **Auto video** to
+prefer Full HD and retain the WebSocket fallback.
+
+On a Raspberry Pi exposing the bcm2835 hardware encoder at /dev/video11, the
+default Detail WebRTC path uses FFmpeg's h264_v4l2m2m encoder. The status bar
+shows **WebRTC · HW** when this path is active. The Detail encoder setting
+does not change the other profiles or the configured WebSocket encoder.
+If the encoder or media connection fails, Auto video falls back to WebSocket.
+Keep KVM_ENCODER at libx264 for an independent software fallback.
 
 Move the pointer near the top edge to see transport, rendered fps, video bitrate
 and input round-trip time. Video timing shows a browser estimate when available,
@@ -142,6 +150,7 @@ Run `./pocket-kvm -help` for flags. The environment variables below set defaults
 | KVM_VIDEO / KVM_INPUT_FORMAT | /dev/video0 / uyvy422 |
 | KVM_WIDTH / KVM_HEIGHT / KVM_FPS / KVM_BITRATE | Balanced profile, 1280 / 720 / 30 / 2500k |
 | KVM_FFMPEG / KVM_ENCODER | ffmpeg / libx264 |
+| KVM_DETAIL_ENCODER | auto (detect Pi hardware, otherwise use KVM_ENCODER), libx264 or h264_v4l2m2m |
 | KVM_HID_KEYBOARD / KVM_HID_MOUSE | /dev/hidg0 / /dev/hidg1 |
 | KVM_HID_MOUSE_REL | Disabled by default |
 
