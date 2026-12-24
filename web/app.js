@@ -768,7 +768,7 @@ function shortcutSent(a, msg) {
   }
 }
 // Open the remote Mac's own toolbar. macOS handles selection, recording and saving.
-$("recordMac").onclick = () => {
+$("recordScreen").onclick = $("recordMac").onclick = () => {
   toggleBar(false);
   macShortcut("recordControls");
 };

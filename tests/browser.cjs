@@ -110,22 +110,29 @@ async function run() {
     assert(await p.isHidden("#bar"));
     messages.length = 0;
     console.log("Menu-bar hover, remote Apple menu click and draggable controls passed");
-    const beforeRecord = fs.statSync(keyboard).size;
-    await p.click("#barToggle");
-    await p.click("#recordMac");
-    await p.waitForFunction(() => !active.shortcut);
-    assert(await p.isHidden("#bar"));
-    assert(await p.isHidden("#captureActions"));
-    assert.deepEqual(messages.filter((m) => m.t === "macShortcut").map((m) => m.a), ["recordControls"]);
-    const reports = fs.readFileSync(keyboard).subarray(beforeRecord);
-    const keys = [];
-    for (let i = 0; i < reports.length; i += 8) {
-      if (reports[i + 2]) keys.push([reports[i], reports[i + 2]]);
+    for (const id of ["recordMac", "recordScreen"]) {
+      const beforeRecord = fs.statSync(keyboard).size;
+      await p.click("#barToggle");
+      if (id === "recordScreen") {
+        await p.click("#images");
+        assert.equal(await p.locator("#captureScreen + #recordScreen").count(), 1);
+      }
+      await p.click("#" + id);
+      await p.waitForFunction(() => !active.shortcut);
+      assert(await p.isHidden("#bar"));
+      assert(await p.isHidden("#imageDialog"));
+      assert(await p.isHidden("#captureActions"));
+      assert.deepEqual(messages.filter((m) => m.t === "macShortcut").map((m) => m.a), ["recordControls"]);
+      const reports = fs.readFileSync(keyboard).subarray(beforeRecord);
+      const keys = [];
+      for (let i = 0; i < reports.length; i += 8) {
+        if (reports[i + 2]) keys.push([reports[i], reports[i + 2]]);
+      }
+      assert.deepEqual(keys, [[10, 34]]); // Shift + Command + 5, no Control or automatic Enter.
+      assert.deepEqual(reports.subarray(-8), Buffer.alloc(8));
+      messages.length = 0;
     }
-    assert.deepEqual(keys, [[10, 34]]); // Shift + Command + 5, no Control or automatic Enter.
-    assert.deepEqual(reports.subarray(-8), Buffer.alloc(8));
-    messages.length = 0;
-    console.log("Record opens the remote Mac toolbar with exactly one Shift+Command+5");
+    console.log("Toolbar and Images buttons each send exactly one remote Shift+Command+5");
     await p.evaluate(() => {
       for (let i = 1; i <= 80; i++)
         document.querySelector("video").dispatchEvent(new PointerEvent("pointermove", { clientX: i }));

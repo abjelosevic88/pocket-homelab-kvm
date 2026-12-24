@@ -18,7 +18,7 @@ const localImages = (() => {
     $("imagePaired").hidden = !paired;
     if (paired) code.value = "";
     submit.disabled = !!request || !image || (!paired && !/^[A-Z2-7]{12}$/.test(token()));
-    for (const el of [code, $("chooseImage"), $("captureArea"), $("captureScreen"), $("saveArea"), $("pasteRemote")])
+    for (const el of [code, $("chooseImage"), $("captureArea"), $("captureScreen"), $("recordScreen"), $("saveArea"), $("pasteRemote")])
       el.disabled = !!request;
   }
   function clear() {

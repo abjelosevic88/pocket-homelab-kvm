@@ -130,8 +130,10 @@ may also add the text to your clipboard history.
 
 ### Record the remote Mac’s screen
 
-Open the KVM controls and click **Record** to send **⇧⌘5** to the remote
-Mac. Choose **Record Entire Screen** or **Record Selected Portion**. In
+In **Images → Capture on the remote Mac**, click **Record screen**.
+The toolbar’s **Record** button does the same thing. Use either button
+without pressing any keys on the viewing computer. On the remote Mac,
+choose **Record Entire Screen** or **Record Selected Portion**. In
 **Options**, choose a local folder on that Mac, then click **Record** in
 the macOS toolbar. Use the Stop button in the Mac’s menu bar to finish.
 Disconnecting the viewer does not stop a recording started by macOS.
