@@ -62,7 +62,12 @@ async function run() {
     );
     assert.equal(await p.locator("video").evaluate((v) => v.videoWidth), 1920);
     assert.match(await p.textContent("#stats"), /WebRTC.*1080p/);
-    console.log("Full HD WebRTC rendered");
+    await p.waitForFunction(() => active?.dcReliable?.readyState === "open" && active?.dcMouse?.readyState === "open");
+    const beforeKey = fs.statSync(keyboard).size;
+    await p.keyboard.press("KeyA");
+    await p.waitForTimeout(80);
+    assert(fs.statSync(keyboard).size > beforeKey, "WebRTC DataChannel key did not reach USB keyboard");
+    console.log("Full HD WebRTC and direct DataChannel input rendered");
     await p.selectOption("#transport", "mp4", { force: true });
     await p.waitForFunction(
       () => active && !active.rtc && active.pong && document.querySelector("video").videoHeight === 1080,

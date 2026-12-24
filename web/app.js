@@ -177,6 +177,8 @@ function dispose() {
   clearInterval(a.timer);
   if (a.callback) screen.cancelVideoFrameCallback(a.callback);
   a.input?.close();
+  a.dcMouse?.close();
+  a.dcReliable?.close();
   a.video?.close();
   a.pc?.close();
   if (a.url) URL.revokeObjectURL(a.url);
@@ -299,7 +301,7 @@ function painted(a) {
     if (m.t === "pasted" && a === active) pasted(m);
     if (m.t === "ping") {
       a.pong = performance.now();
-      a.rtt = Math.round(a.pong - m.x);
+      if (a.dcReliable?.readyState !== "open") a.rtt = Math.round(a.pong - m.x);
     }
   };
 }
@@ -349,6 +351,24 @@ function detailOffer(description) {
 
 function openRTC(a) {
   const pc = (a.pc = new RTCPeerConnection({ iceServers: [] }));
+  // Direct peer-to-peer input channels: unordered UDP for mouse moves (zero HOL stall),
+  // reliable ordered for clicks, wheel, keyboard and direct RTT pings.
+  const dcRel = (a.dcReliable = pc.createDataChannel("input-reliable", { ordered: true }));
+  const dcMouse = (a.dcMouse = pc.createDataChannel("input-mouse", { ordered: false, maxRetransmits: 0 }));
+  dcRel.onmessage = (e) => {
+    if (a !== active) return;
+    try {
+      const m = JSON.parse(e.data);
+      if (m.t === "ping") {
+        a.pong = performance.now();
+        a.rtt = Math.round(a.pong - m.x);
+      }
+    } catch {}
+  };
+  dcRel.onopen = () => {
+    if (a === active) send({ t: "ping", x: performance.now() });
+  };
+  dcMouse.onerror = dcRel.onerror = () => {};
   const rx = pc.addTransceiver("video", { direction: "recvonly" });
   const codecs = RTCRtpReceiver.getCapabilities?.("video")?.codecs.filter(
     (c) =>
@@ -475,6 +495,9 @@ async function monitor(a) {
   if (a !== active) return;
   if (document.hidden) {
     send({ t: "ping", x: performance.now() });
+    if (a.dcReliable?.readyState === "open" && a.input?.readyState === WebSocket.OPEN) {
+      a.input.send('{"t":"ka"}');
+    }
     return;
   }
   const now = performance.now();
@@ -500,11 +523,15 @@ async function monitor(a) {
   }
   if (now - a.pong > 4500) return recover(a, "Input stalled");
   send({ t: "ping", x: now });
+  if (a.dcReliable?.readyState === "open" && a.input?.readyState === WebSocket.OPEN) {
+    a.input.send('{"t":"ka"}');
+  }
   const seconds = (now - a.tick) / 1000;
   const fps = Math.round(a.frames / seconds);
   a.tick = now;
   a.frames = 0;
   let loss = 0,
+    jbMs = null,
     bytes = a.bytes;
   if (a.pc) {
     try {
@@ -517,6 +544,11 @@ async function monitor(a) {
         loss = lost / Math.max(1, lost + s.packetsReceived - (a.received || 0));
         a.lost = s.packetsLost;
         a.received = s.packetsReceived;
+        const jbDelta = (s.jitterBufferDelay || 0) - (a.jbDelay || 0);
+        const jbCnt = (s.jitterBufferEmittedCount || 0) - (a.jbCount || 0);
+        a.jbDelay = s.jitterBufferDelay || 0;
+        a.jbCount = s.jitterBufferEmittedCount || 0;
+        if (jbCnt > 0) jbMs = Math.round((jbDelta / jbCnt) * 1000);
       });
     } catch {
       return;
@@ -532,7 +564,13 @@ async function monitor(a) {
         )
       : null;
   const timing =
-    a.delay != null ? a.delay + " ms video estimate" : buffer != null ? buffer + " ms buffered" : "";
+    a.delay != null
+      ? a.delay + " ms video estimate"
+      : jbMs != null
+        ? jbMs + " ms buffer"
+        : buffer != null
+          ? buffer + " ms buffered"
+          : "";
   $("stats").textContent = [
     a.rtc
       ? a.fullHD && cfg.zeroCopy
@@ -554,9 +592,13 @@ async function monitor(a) {
   if (quality.value !== "auto") return;
   const expected = a.rtc && a.fullHD && cfg.zeroCopy ? 24 : [15, 24, cfg.fps, 30][level];
   const poor = loss > 0.035 || a.rtt > 220 || fps < expected * 0.72 || a.jumps >= 2;
+  const congested = poor || (jbMs !== null && jbMs > 40);
   a.jumps = 0;
-  a.bad = poor ? a.bad + 1 : Math.max(0, a.bad - 1);
-  a.good = !poor && loss < 0.01 && a.rtt < 90 && fps >= expected * 0.9 ? a.good + 1 : 0;
+  a.bad = congested ? a.bad + 1 : Math.max(0, a.bad - 1);
+  a.good =
+    !congested && loss < 0.01 && a.rtt < 90 && (jbMs === null || jbMs < 22) && fps >= expected * 0.9
+      ? a.good + 1
+      : 0;
   // On zero-copy V4L2 M2M, adapt bitrate live without restarting the encoder.
   if (a.rtc && a.fullHD && cfg.zeroCopy && a.video?.readyState === WebSocket.OPEN) {
     const ladder = [2000000, 3500000, 6000000, 10000000, 14000000];
@@ -597,11 +639,22 @@ async function monitor(a) {
 }
 
 // Only send controls when the current viewer has a fresh frame.
-function send(msg) {
+// On WebRTC, route interactive mouse/keyboard/ping directly to the Pi over DataChannels.
+function send(msg, unreliable = false) {
   const a = active;
-  if (a?.input?.readyState !== WebSocket.OPEN) return;
+  if (!a) return;
   if (msg.t !== "kr" && msg.t !== "ping" && performance.now() - a.last > 1100) return;
-  a.input.send(JSON.stringify(msg));
+  const directType = msg.t === "ma" || msg.t === "mr" || msg.t === "k" || msg.t === "kr" || msg.t === "ping";
+  const payload = JSON.stringify(msg);
+  if (directType && unreliable && a.dcMouse?.readyState === "open") {
+    a.dcMouse.send(payload);
+  } else if (directType && a.dcReliable?.readyState === "open") {
+    a.dcReliable.send(payload);
+  } else if (a.input?.readyState === WebSocket.OPEN) {
+    a.input.send(payload);
+  } else {
+    return;
+  }
   if (msg.t === "ma" && mouseMode === "abs") {
     a.pointer.observe(msg, performance.now(), Math.max(300, (a.rtt || 0) + 200, (a.delay || 0) + 100));
   }
@@ -619,12 +672,14 @@ function flushMotion() {
   if (!motion) return;
   const m = motion;
   motion = null;
-  send(m);
+  send(m, m.w === 0 && m.b === (active?.lastButtons || 0));
+  if (active) active.lastButtons = m.b;
 }
 function motionTick() {
   motionFrame = 0;
   if (!motion) return;
-  if (active?.input?.bufferedAmount > 2048) motionFrame = requestAnimationFrame(motionTick);
+  const ch = active?.dcMouse?.readyState === "open" ? active.dcMouse : active?.input;
+  if (ch?.bufferedAmount > 2048) motionFrame = requestAnimationFrame(motionTick);
   else flushMotion();
 }
 window.addEventListener("blur", release);
@@ -679,6 +734,7 @@ function pointer(e, move = false, w = 0) {
     };
   if (!move) {
     flushMotion();
+    if (active) active.lastButtons = msg.b;
     send(msg);
     return;
   }

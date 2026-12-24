@@ -189,7 +189,7 @@ func (s *srv) video(w http.ResponseWriter, r *http.Request) {
 	if ctx.Err() == nil {
 		if rtc {
 			local := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
-			err = serveRTC(ctx, c, cfg, offer, local.IP, setLive)
+			err = s.serveRTC(ctx, c, cfg, offer, local.IP, setLive)
 		} else {
 			err = cfg.Run(ctx, false, func(stream io.Reader) error { return sendMP4(ctx, c, stream) })
 		}
@@ -313,6 +313,8 @@ func (s *srv) input(w http.ResponseWriter, r *http.Request) {
 		case "clipStop":
 			s.clipboard.stop(c)
 			err = writeClipboard(v.ctx, c, "clipClosed", "")
+		case "ka":
+			// Keepalive when interactive input uses WebRTC DataChannels.
 		case "ping":
 			ctx, stop := context.WithTimeout(v.ctx, 2*time.Second)
 			err = c.Write(ctx, websocket.MessageText, data)

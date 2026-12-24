@@ -90,7 +90,7 @@ func acceptsFullHDHigh(offer *webrtc.SessionDescription) bool {
 	return acceptsH264Level(offer, "6400", 40)
 }
 
-func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []byte, ip net.IP, setLive func(video.LiveControl)) error {
+func (s *srv) serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []byte, ip net.IP, setLive func(video.LiveControl)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var remote webrtc.SessionDescription
@@ -175,6 +175,83 @@ func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []
 	}
 	defer registerLive(nil)
 
+	// Direct WebRTC DataChannels for low-latency mouse (unordered) and keyboard/clicks (reliable).
+	var dcMu sync.Mutex
+	var dcAbs, dcRel *inMsg
+	releaseDC := func() {
+		dcMu.Lock()
+		abs, rel := dcAbs, dcRel
+		dcAbs, dcRel = nil, nil
+		dcMu.Unlock()
+		if s.Keyboard != nil {
+			s.Keyboard.Release()
+		}
+		if abs != nil && s.Mouse != nil {
+			s.Mouse.Absolute(abs.X, abs.Y, 0, 0)
+		}
+		if rel != nil && s.Mouse != nil {
+			s.Mouse.Relative(0, 0, 0, 0)
+		}
+	}
+	defer releaseDC()
+	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
+		if dc.Label() != "input-mouse" && dc.Label() != "input-reliable" {
+			return
+		}
+		dc.OnClose(func() {
+			if dc.Label() == "input-reliable" {
+				releaseDC()
+			}
+		})
+		dc.OnMessage(func(msg webrtc.DataChannelMessage) {
+			if ctx.Err() != nil || len(msg.Data) > 1024 {
+				return
+			}
+			var m inMsg
+			if json.Unmarshal(msg.Data, &m) != nil {
+				return
+			}
+			switch m.T {
+			case "ping":
+				_ = dc.SendText(string(msg.Data))
+			case "k":
+				if s.Keyboard != nil {
+					if m.A == "d" {
+						_ = s.Keyboard.Down(m.C)
+					} else {
+						_ = s.Keyboard.Up(m.C)
+					}
+				}
+			case "kr":
+				releaseDC()
+			case "ma":
+				if s.Mouse != nil && s.Mouse.HasAbs() {
+					_ = s.Mouse.Absolute(m.X, m.Y, m.B, m.W)
+					dcMu.Lock()
+					if m.B != 0 {
+						cp := m
+						dcAbs = &cp
+					} else {
+						dcAbs = nil
+					}
+					dcMu.Unlock()
+				}
+			case "mr":
+				if s.Mouse != nil && s.Mouse.HasRel() {
+					_ = s.Mouse.Relative(m.Dx, m.Dy, m.B, m.W)
+					dcMu.Lock()
+					if m.B != 0 {
+						cp := m
+						dcRel = &cp
+					} else {
+						dcRel = nil
+					}
+					dcMu.Unlock()
+				}
+			}
+		})
+	})
+
 	// Reading RTCP drives Pion's NACK responder and wires PLI/FIR directly to V4L2 force_key_frame.
 	go func() {
 		for {
@@ -258,8 +335,8 @@ func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []
 			HighProfile: highProfile,
 			Bitrate:     video.ParseBitrate(cfg.Bitrate, 10_000_000),
 			FPS:         v4l2FPS,
-			MinQP:       12,
-			MaxQP:       42,
+			MinQP:       9,
+			MaxQP:       38,
 			GOPSeconds:  10,
 		}
 		return cfg.RunV4L2(ctx, opts, registerLive, func(f video.Frame) error {

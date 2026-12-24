@@ -49,7 +49,11 @@ const (
 	vidiocSCtrl          = 0x00000000 | 0xc008561c
 	vidiocSDVTimings     = 0xc0845657
 	vidiocGDVTimings     = 0xc0845658
+	vidiocDqevent        = 0x80885659
+	vidiocSubscribeEvent = 0x4020565a
 	vidiocQueryDVTimings = 0x80845663
+
+	v4l2EventSourceChange = 5
 
 	v4l2CidMpegVideoBFrames          = 0x009909ca
 	v4l2CidMpegVideoGopSize          = 0x009909cb
@@ -175,6 +179,28 @@ type v4l2DVTimings struct {
 	Type uint32
 	Raw  [128]byte
 }
+
+type v4l2EventSubscription struct {
+	Type     uint32
+	ID       uint32
+	Flags    uint32
+	Reserved [5]uint32
+}
+
+type v4l2Event struct {
+	Type     uint32
+	_        uint32
+	Data     [64]byte
+	Pending  uint32
+	Sequence uint32
+	Sec      int64
+	Nsec     int64
+	ID       uint32
+	Reserved [8]uint32
+	_        uint32
+}
+
+var errSourceChanged = errors.New("hdmi source changed")
 
 func (d *v4l2DVTimings) width() uint32  { return binary.LittleEndian.Uint32(d.Raw[0:4]) }
 func (d *v4l2DVTimings) height() uint32 { return binary.LittleEndian.Uint32(d.Raw[4:8]) }
@@ -346,10 +372,10 @@ func (c Config) RunV4L2(ctx context.Context, opts V4L2Options, onReady func(Live
 		}
 	}
 	if opts.MinQP <= 0 {
-		opts.MinQP = 12
+		opts.MinQP = 9
 	}
 	if opts.MaxQP <= 0 {
-		opts.MaxQP = 42
+		opts.MaxQP = 38
 	}
 	if opts.GOPSeconds <= 0 {
 		opts.GOPSeconds = 10
@@ -639,7 +665,11 @@ func (c Config) RunV4L2(ctx context.Context, opts V4L2Options, onReady func(Live
 		onReady(ctrl)
 	}
 
-	// Pace frames cleanly when source FPS exceeds target FPS; never build up >1 queued frame.
+	// Subscribe to HDMI mode/sleep change events for instant recovery instead of stall timeouts.
+	sub := v4l2EventSubscription{Type: v4l2EventSourceChange}
+	_ = ioctlPtr(capFD, vidiocSubscribeEvent, unsafe.Pointer(&sub))
+
+	// Pace frames cleanly when source FPS exceeds target FPS; keep at most 1 frame in flight for minimum lag.
 	var minInterval time.Duration
 	if srcFPS > float64(targetFPS)+1.5 {
 		minInterval = time.Duration(float64(time.Second)/float64(targetFPS)) - 2*time.Millisecond
@@ -648,10 +678,10 @@ func (c Config) RunV4L2(ctx context.Context, opts V4L2Options, onReady func(Live
 	var lastKeyForce time.Time
 	var pendingHeaders []byte
 	inFlight := 0
-	const maxInFlight = 2
+	const maxInFlight = 1
 
 	pfds := []unix.PollFd{
-		{Fd: int32(capFD), Events: unix.POLLIN},
+		{Fd: int32(capFD), Events: unix.POLLIN | unix.POLLPRI},
 		{Fd: int32(encFD), Events: unix.POLLIN | unix.POLLOUT},
 		{Fd: int32(wake[0]), Events: unix.POLLIN},
 	}
@@ -693,6 +723,21 @@ func (c Config) RunV4L2(ctx context.Context, opts V4L2Options, onReady func(Live
 			}
 			if bps := ctrl.wantRate.Swap(0); bps > 0 {
 				_ = setCtrl(encFD, v4l2CidMpegVideoBitrate, int32(bps))
+				minQP := int32(12)
+				if bps >= 6_000_000 {
+					minQP = 9
+				} else if bps < 4_000_000 {
+					minQP = 16
+				}
+				_ = setCtrl(encFD, v4l2CidMpegVideoH264MinQP, minQP)
+			}
+		}
+
+		// React immediately to HDMI sleep/wake or resolution changes.
+		if pfds[0].Revents&unix.POLLPRI != 0 {
+			var ev v4l2Event
+			if ioctlPtr(capFD, vidiocDqevent, unsafe.Pointer(&ev)) == nil && ev.Type == v4l2EventSourceChange {
+				return errSourceChanged
 			}
 		}
 

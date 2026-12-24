@@ -22,10 +22,11 @@ One Go binary, the web UI embedded, installable as a PWA on your phone.
 ## Playback
 
 Start with **Auto video** and **Auto quality**. WebRTC sends H.264 directly to the
-browser when ICE succeeds. If negotiation or presentation fails, the browser tries
-fragmented MP4 over the same HTTPS endpoint. Both paths use a separate WebSocket
-for controls. The server only opens the capture device while streaming or taking a
-snapshot. Opening a new viewer replaces the old controller.
+browser when ICE succeeds, along with direct WebRTC DataChannels for mouse moves
+(unordered UDP) and keyboard/clicks. If negotiation or presentation fails, the
+browser tries fragmented MP4 over the same HTTPS endpoint. Clipboard pairing and
+fallback input use a separate WebSocket. The server only opens the capture device
+while streaming or taking a snapshot. Opening a new viewer replaces the old controller.
 
 | Quality | Default size | Frames/s | Target rate |
 |---|---|---:|---:|
