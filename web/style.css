@@ -377,3 +377,37 @@ body {
   color: #91ddb9;
   font-size: 14px;
 }
+
+#captureActions:not([hidden]) {
+  position: fixed;
+  top: max(58px, 7dvh);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 7px 14px;
+  border-radius: 12px;
+  color: #e6edf3;
+  background: #101823f2;
+  border: 1px solid #44526a;
+  box-shadow: 0 4px 20px #0005;
+  white-space: nowrap;
+  font-size: 13px;
+}
+#captureActions button {
+  cursor: pointer;
+  padding: 7px 10px;
+  font: inherit;
+  color: white;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+}
+#captureActions #pasteCapture {
+  background: #1863c1;
+  font-weight: 600;
+}
+@media (max-width: 460px) {
+  #captureActions span { display: none; }
+}

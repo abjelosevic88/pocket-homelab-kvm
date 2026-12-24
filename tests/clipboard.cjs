@@ -61,8 +61,8 @@ module.exports = async (b, p, url, messages) => {
     await p.keyboard.press("Meta+Alt+v");
     await p.waitForTimeout(100);
     assert.deepEqual(
-      messages.filter((m) => m.t === "k" && m.a === "d" && m.c.startsWith("Key")).map((m) => m.c),
-      ["KeyC", "KeyV"],
+      messages.filter((m) => m.t === "macShortcut").map((m) => m.a),
+      ["copy", "paste"],
     );
     assert.deepEqual(errors, []);
     console.log("Remote copy, remote paste, Unicode clipboard, explicit transfer and unpairing passed");

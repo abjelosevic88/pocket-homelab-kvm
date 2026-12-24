@@ -287,11 +287,17 @@ func (s *srv) input(w http.ResponseWriter, r *http.Request) {
 			}
 		case "kr":
 			release()
-		case "paste":
-			// Acknowledge only the sequence number. Clipboard contents stay
-			// out of replies and logs, and failed chunks are never replayed.
-			ok := s.Keyboard != nil && s.Keyboard.Paste(v.ctx, m.Text, m.Breaks) == nil
-			ack, _ := json.Marshal(map[string]any{"t": "pasted", "seq": m.Seq, "ok": ok})
+		case "paste", "macShortcut":
+			// Acknowledge USB delivery only. No clipboard contents in replies or logs.
+			reply := "pasted"
+			var ok bool
+			if m.T == "macShortcut" {
+				reply = "shortcutSent"
+				ok = s.Keyboard != nil && s.Keyboard.MacShortcut(v.ctx, m.A) == nil
+			} else {
+				ok = s.Keyboard != nil && s.Keyboard.Paste(v.ctx, m.Text, m.Breaks) == nil
+			}
+			ack, _ := json.Marshal(map[string]any{"t": reply, "seq": m.Seq, "ok": ok})
 			ctx, stop := context.WithTimeout(v.ctx, 2*time.Second)
 			err = c.Write(ctx, websocket.MessageText, ack)
 			stop()

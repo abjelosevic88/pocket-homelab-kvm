@@ -132,9 +132,16 @@ may also add the text to your clipboard history.
 
 Open **Images** on the viewer toolbar. For a screenshot of the remote Mac,
 choose **Select area** and drag on the remote desktop, or choose **Copy full
-screen**. The viewer sends the macOS screenshot-to-clipboard shortcut. Focus
-the destination on that Mac and press ⌥⌘V or use **Paste remote clipboard**.
-The keyboard shortcuts depend on the remote Mac's settings.
+screen**. Click the destination field on the remote Mac and choose **Paste
+on Mac** or press **⌥⌘V**. The button disappears after 45 seconds. You can
+also use **Images → Paste remote clipboard**. This sends ⌘V for whatever
+is currently on that Mac's clipboard. Check the attachment before submitting.
+
+The Pi confirms when it has sent the shortcut over USB. It cannot read the
+remote clipboard or tell if the destination accepted an image. If the app
+ignores the paste, use **Images → Save area as file**, drag a selection,
+then attach the saved screenshot with the app's file picker. The destination
+and shortcuts depend on the remote Mac's screenshot settings.
 
 To send an existing local image, both browsers need permitted access to the
 same KVM service over HTTPS. Keep the receiver on the private network.

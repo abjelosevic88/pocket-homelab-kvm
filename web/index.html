@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=14" />
+    <link rel="stylesheet" href="style.css?v=15" />
   </head>
   <body>
     <div id="stage">
@@ -107,6 +107,11 @@
       <p id="clipStatus" role="status"></p>
       <button id="unpairText" hidden>Unpair</button>
     </dialog>
+    <div id="captureActions" hidden>
+      <span>Click the remote chat box first</span>
+      <button id="pasteCapture" title="Paste the remote Mac’s current clipboard with ⌘V">Paste on Mac</button>
+      <button id="dismissCapture" aria-label="Dismiss screenshot controls">✕</button>
+    </div>
     <output id="pasteStatus" role="status" hidden></output>
     <dialog id="pasteDialog" class="imageCard" aria-labelledby="pasteHeading">
       <h2 id="pasteHeading">Paste text</h2>
@@ -144,11 +149,13 @@
       </section>
       <section>
         <h3>Screenshot on the remote Mac</h3>
-        <p>Copy the whole screen or drag to select an area. Then click the chat box and press ⌥⌘V.</p>
+        <p>After capturing, click the remote chat box, then choose Paste on Mac or press ⌥⌘V.</p>
         <div class="imageRow">
           <button id="captureArea">Select area</button>
           <button id="captureScreen">Copy full screen</button>
         </div>
+        <p>If the app ignores pasted images, save a screenshot on the remote Mac and attach it with the app’s + button.</p>
+        <button id="saveArea">Save area as file</button>
       </section>
       <section>
         <button id="pasteRemote">Paste remote clipboard ⌥⌘V</button>
@@ -156,9 +163,9 @@
       </section>
     </dialog>
     <script src="pointer.js?v=9"></script>
-    <script src="app.js?v=16"></script>
-    <script src="paste.js?v=3"></script>
-    <script src="images.js?v=3"></script>
+    <script src="app.js?v=17"></script>
+    <script src="paste.js?v=4"></script>
+    <script src="images.js?v=4"></script>
     <script src="clipboard.js?v=3"></script>
   </body>
 </html>

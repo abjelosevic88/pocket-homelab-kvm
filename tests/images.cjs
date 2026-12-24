@@ -99,22 +99,40 @@ module.exports = async (browser, p, url, messages) => {
     await p.waitForSelector("#imageCode");
     await p.click("#closeImages");
     console.log("One pairing across images and text, queue limit, retry, FIFO and unpair passed");
-    for (const [id, keys] of [
-      ["captureArea", ["ControlLeft", "ShiftLeft", "MetaLeft", "Digit4"]],
-      ["captureScreen", ["ControlLeft", "ShiftLeft", "MetaLeft", "Digit3"]],
-      ["pasteRemote", ["MetaLeft", "KeyV"]],
+    for (const [id, action] of [
+      ["captureArea", "area"],
+      ["captureScreen", "screen"],
+      ["saveArea", "saveArea"],
+      ["pasteRemote", "paste"],
     ]) {
       await open();
       assert.equal(await p.inputValue("#imageCode"), "");
       assert.equal(await p.isVisible("#preview"), false);
       messages.length = 0;
       await p.click("#" + id);
-      await p.waitForTimeout(100);
-      assert.deepEqual(
-        messages.filter((m) => m.t === "k").map((m) => m.c),
-        keys,
-      );
-      assert.equal(messages.filter((m) => m.t !== "ping").at(-1).t, "kr");
+      await p.waitForFunction(() => !active.shortcut);
+      const shortcuts = () => messages.filter((m) => m.t === "macShortcut").map((m) => m.a);
+      assert.deepEqual(shortcuts(), [action]);
+      assert(!messages.some((m) => m.t === "k" || m.t === "paste"));
+      if (action === "area") {
+        assert(await p.isHidden("#captureActions"));
+        await p.mouse.move(110, 150);
+        await p.mouse.down();
+        await p.mouse.move(490, 350);
+        await p.mouse.up();
+        await p.waitForSelector("#pasteCapture");
+        await p.mouse.click(300, 440);
+        assert.deepEqual(shortcuts(), ["area"]);
+        await p.click("#pasteCapture");
+        await p.waitForFunction(() => document.querySelector("#pasteStatus").textContent.startsWith("⌘V sent"));
+        assert.deepEqual(shortcuts(), ["area","paste"]);
+        assert(await p.isHidden("#captureActions"));
+      } else if (action === "screen") {
+        await p.click("#dismissCapture");
+        assert.deepEqual(shortcuts(), ["screen"]);
+      } else {
+        assert(await p.isHidden("#captureActions"));
+      }
     }
     assert.deepEqual(errors, []);
     console.log("Isolated image transfer, full-size clipboard and remote Mac shortcuts passed");

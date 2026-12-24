@@ -164,6 +164,8 @@ function dispose() {
   const a = active;
   if (!a) return;
   if ($("imageDialog").open) $("imageDialog").close();
+  dismissCapture();
+  clearTimeout(a.shortcut?.timer);
   remoteText.disconnect();
   release();
   active = null;
@@ -288,6 +290,7 @@ function painted(a) {
   input.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (a === active && m.t?.startsWith("clip")) remoteText.message(m);
+    if (m.t === "shortcutSent" && a === active) shortcutSent(a, m);
     if (m.t === "pasted" && a === active) pasted(m);
     if (m.t === "ping") {
       a.pong = performance.now();
@@ -587,11 +590,12 @@ const passthrough = new Set(["F5", "F11", "F12"]);
 for (const event of ["keydown", "keyup"]) {
   window.addEventListener(event, (e) => {
     if (!active?.pong || document.querySelector("dialog[open]") || e.target.closest?.("input,select,button,textarea")) return;
+    if (e.code === "Escape") dismissCapture();
     if (pasteKey(e)) return;
     if (!kbLocked && passthrough.has(e.code)) return;
     e.preventDefault();
     if (e.code === "KeyC" && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey) {
-      if (event === "keydown" && !e.repeat) macShortcut("MetaLeft", "KeyC");
+      if (event === "keydown" && !e.repeat) macShortcut("copy");
       return;
     }
     if (!e.repeat) send({ t: "k", a: event === "keydown" ? "d" : "u", c: e.code });
@@ -711,18 +715,62 @@ imageDialog.addEventListener("close", () => {
   $("images").blur();
   toggleBar(false);
 });
-// The remote Mac puts the screenshot on its own clipboard. Only send the
-// requested shortcut, never an Enter key or an automatic follow-up paste.
-function macShortcut(...codes) {
-  if (!active?.pong || active.waiting || performance.now() - active.last > 1100) return;
+// A screenshot shortcut only confirms a USB delivery. Never assume what the
+// remote clipboard contains or paste into a field without an explicit gesture.
+let captureTimer;
+function dismissCapture() {
+  clearTimeout(captureTimer);
+  $("captureActions").hidden = true;
+  if (active) active.selectingArea = false;
+}
+function showCapture() {
+  dismissCapture();
+  $("captureActions").hidden = false;
+  captureTimer = setTimeout(dismissCapture, 45000);
+}
+screen.addEventListener("pointerup", (e) => {
+  if (active?.selectingArea && e.button === 0) showCapture();
+});
+screen.addEventListener("pointercancel", dismissCapture);
+$("dismissCapture").onclick = dismissCapture;
+function macShortcut(action) {
   imageDialog.close();
   release();
-  for (const c of codes) send({ t: "k", a: "d", c });
-  release();
+  if (!pasteReady()) {
+    pasteNotice("Shortcut skipped. Wait for live video and try again.");
+    return;
+  }
+  dismissCapture();
+  const a = active;
+  clearTimeout(a.shortcut?.timer);
+  const seq = (a.shortcutSeq = (a.shortcutSeq || 0) + 1);
+  a.shortcut = { action, seq, timer: setTimeout(() => {
+    a.shortcut = null;
+    pasteNotice("No keyboard confirmation. Check the remote Mac before retrying.");
+  }, 4000) };
+  a.input.send(JSON.stringify({ t: "macShortcut", a: action, seq }));
 }
-$("captureArea").onclick = () => macShortcut("ControlLeft", "ShiftLeft", "MetaLeft", "Digit4");
-$("captureScreen").onclick = () => macShortcut("ControlLeft", "ShiftLeft", "MetaLeft", "Digit3");
-$("pasteRemote").onclick = () => macShortcut("MetaLeft", "KeyV");
+function shortcutSent(a, msg) {
+  if (a.shortcut?.seq !== msg.seq) return;
+  const { timer, action } = a.shortcut;
+  clearTimeout(timer);
+  a.shortcut = null;
+  if (!msg.ok) return pasteNotice("Could not send the shortcut. Check the Pi’s USB keyboard.");
+  if (action === "area") {
+    a.selectingArea = true;
+    captureTimer = setTimeout(dismissCapture, 60000);
+  } else if (action === "screen") {
+    showCapture();
+  } else if (action === "paste") {
+    pasteNotice("⌘V sent to the remote Mac. Check the chat for an attachment.");
+  } else if (action === "saveArea") {
+    pasteNotice("Drag to capture. Attach the saved file with the chat’s + button.");
+  }
+}
+$("captureArea").onclick = () => macShortcut("area");
+$("captureScreen").onclick = () => macShortcut("screen");
+$("saveArea").onclick = () => macShortcut("saveArea");
+$("pasteCapture").onclick = $("pasteRemote").onclick = () => macShortcut("paste");
 $("ctrlaltdel").addEventListener("click", () => {
   for (const c of ["ControlLeft", "AltLeft", "Delete"]) send({ t: "k", a: "d", c });
   const owner = active;

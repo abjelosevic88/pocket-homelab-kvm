@@ -78,9 +78,17 @@ module.exports = async (p, url, messages, keyboard) => {
   assert(chunks().length > 0 && chunks().length < 500);
   assert.equal(await p.evaluate(() => pasteJob), null);
   messages.length = 0;
+  const offset = fs.statSync(keyboard).size;
   await p.keyboard.press("Meta+Alt+v");
   await p.waitForTimeout(150);
-  assert(messages.some((m) => m.t === "k" && m.a === "d" && m.c === "KeyV"));
+  assert.equal(messages.filter((m) => m.t === "macShortcut" && m.a === "paste").length, 1);
+  const reports = fs.readFileSync(keyboard).subarray(offset);
+  const pressed = [];
+  for (let i=0; i<reports.length; i+=8) {
+    if (reports[i+2]) pressed.push([reports[i], reports[i+2]]);
+  }
+  assert.deepEqual(pressed, [[8, 25]]);
+  assert.deepEqual(reports.subarray(-8), Buffer.alloc(8));
   assert.equal(chunks(), "");
   await p.context().clearPermissions();
   console.log("Local clipboard paste, USB reports, multiline review, cancellation and remote paste passed");

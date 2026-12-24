@@ -43,7 +43,7 @@ function pasteKey(e) {
   release();
   if (e.altKey) {
     e.preventDefault();
-    macShortcut("MetaLeft", "KeyV");
+    macShortcut("paste");
   }
   return true;
 }
