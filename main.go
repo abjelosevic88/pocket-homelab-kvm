@@ -39,6 +39,7 @@ func main() {
 	informat := flag.String("input-format", env("KVM_INPUT_FORMAT", "uyvy422"), "V4L2 input pixel format (empty = ffmpeg decides)")
 	encoder := flag.String("encoder", env("KVM_ENCODER", "libx264"), "H.264 encoder: libx264 (reliable) or h264_v4l2m2m (Pi hardware)")
 	detailEncoder := flag.String("detail-encoder", env("KVM_DETAIL_ENCODER", "auto"), "1080p WebRTC encoder: auto, libx264 or h264_v4l2m2m")
+	v4l2Encoder := flag.String("v4l2-encoder", env("KVM_V4L2_ENCODER", "auto"), "zero-copy V4L2 M2M H.264 encoder device: auto, off, or /dev/video11")
 	ffmpeg := flag.String("ffmpeg", env("KVM_FFMPEG", "ffmpeg"), "ffmpeg binary")
 	kbd := flag.String("hid-keyboard", env("KVM_HID_KEYBOARD", "/dev/hidg0"), "keyboard gadget device (empty to disable)")
 	mouseAbs := flag.String("hid-mouse", env("KVM_HID_MOUSE", "/dev/hidg1"), "absolute pointer gadget device (empty to disable)")
@@ -77,15 +78,26 @@ func main() {
 	switch *detailEncoder {
 	case "auto":
 		*detailEncoder = *encoder
-		if name, err := os.ReadFile("/sys/class/video4linux/video11/name"); err == nil && strings.TrimSpace(string(name)) == "bcm2835-codec-encode" {
+		if video.DetectV4L2Encoder() != "" {
 			*detailEncoder = "h264_v4l2m2m"
 		}
 	case "libx264", "h264_v4l2m2m":
 	default:
 		log.Fatal("invalid detail encoder")
 	}
+	v4l2Dev := ""
+	switch *v4l2Encoder {
+	case "auto":
+		if *ffmpeg == "ffmpeg" && *detailEncoder == "h264_v4l2m2m" {
+			v4l2Dev = video.DetectV4L2Encoder()
+		}
+	case "", "off", "none":
+	default:
+		v4l2Dev = *v4l2Encoder
+	}
 	vcfg := video.Config{
 		DetailEncoder: *detailEncoder,
+		V4L2Encoder:   v4l2Dev,
 		FFmpeg:        *ffmpeg, Device: *dev, Width: *width, Height: *height,
 		FPS: *fps, Bitrate: *bitrate, InputFormat: *informat, Encoder: *encoder,
 	}

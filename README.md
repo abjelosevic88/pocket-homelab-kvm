@@ -29,7 +29,7 @@ snapshot. Opening a new viewer replaces the old controller.
 
 | Quality | Default size | Frames/s | Target rate |
 |---|---|---:|---:|
-| Detail | 1920×1080 | 30 | 5 Mb/s |
+| Detail | 1920×1080 | 30 (up to 50 on V4L2) | 10 Mb/s (live 2–14 Mb/s on V4L2) |
 | Balanced | 1280×720 | 30 | 2.5 Mb/s |
 | Remote | 1280×720 | 24 | 1.5 Mb/s |
 | Saver | 960×540 | 15 | 0.85 Mb/s |
@@ -46,9 +46,11 @@ Lower profiles use level 3.1. Select **1080p · Detail** and **Auto video** to
 prefer Full HD and retain the WebSocket fallback.
 
 On a Raspberry Pi exposing the bcm2835 hardware encoder at /dev/video11, the
-default Detail WebRTC path uses FFmpeg's h264_v4l2m2m encoder. The status bar
-shows **WebRTC · HW** when this path is active. The Detail encoder setting
-does not change the other profiles or the configured WebSocket encoder.
+default Detail WebRTC path streams directly from V4L2 capture into the hardware
+encoder using zero-copy DMABUF buffers — with no FFmpeg subprocess, High profile
+negotiation, instant PLI keyframe recovery, and live bitrate adaptation without
+restarting the stream. The status bar shows **WebRTC · V4L2** when this path is
+active. Lower profiles and the WebSocket fallback continue to use FFmpeg.
 If the encoder or media connection fails, Auto video falls back to WebSocket.
 Keep KVM_ENCODER at libx264 for an independent software fallback.
 
@@ -267,6 +269,7 @@ Run `./pocket-kvm -help` for flags. The environment variables below set defaults
 | KVM_WIDTH / KVM_HEIGHT / KVM_FPS / KVM_BITRATE | Balanced profile, 1280 / 720 / 30 / 2500k |
 | KVM_FFMPEG / KVM_ENCODER | ffmpeg / libx264 |
 | KVM_DETAIL_ENCODER | auto (detect Pi hardware, otherwise use KVM_ENCODER), libx264 or h264_v4l2m2m |
+| KVM_V4L2_ENCODER | auto (zero-copy /dev/video11 on Pi), off, or explicit V4L2 M2M device path |
 | KVM_HID_KEYBOARD / KVM_HID_MOUSE | /dev/hidg0 / /dev/hidg1 |
 | KVM_HID_MOUSE_REL | Disabled by default |
 

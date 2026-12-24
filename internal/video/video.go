@@ -15,6 +15,7 @@ type Config struct {
 	Width, Height, FPS            int
 	Bitrate, InputFormat, Encoder string
 	DetailEncoder                 string
+	V4L2Encoder                   string
 }
 
 // Profile selects only server-defined settings. Balanced honors the configured defaults.
@@ -22,7 +23,10 @@ func (c Config) Profile(name string) (Config, bool) {
 	switch name {
 	case "", "balanced":
 	case "detail":
-		c.Width, c.Height, c.FPS, c.Bitrate = 1920, 1080, 30, "5000k"
+		c.Width, c.Height, c.FPS, c.Bitrate = 1920, 1080, 30, "10000k"
+		if c.V4L2Encoder != "" {
+			c.FPS = 50
+		}
 	case "remote":
 		c.Width, c.Height, c.FPS, c.Bitrate = 1280, 720, 24, "1500k"
 	case "low":
@@ -46,6 +50,9 @@ func (c Config) RTCEncoder() string {
 }
 
 func (c Config) CanRTC() bool {
+	if c.CanV4L2() && c.Width <= 1920 && c.Height <= 1080 && c.FPS <= 60 {
+		return true
+	}
 	enc := c.RTCEncoder()
 	return (enc == "libx264" || enc == "h264_v4l2m2m") && c.Width <= 1920 && c.Height <= 1080 && c.FPS <= 30
 }

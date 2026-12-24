@@ -10,16 +10,18 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/abjelosevic88/pocket-homelab-kvm/internal/video"
 	"github.com/coder/websocket"
+	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
 )
 
-// Both encoder paths write a four-byte start code before each access unit delimiter.
+// Both FFmpeg encoder paths write a four-byte start code before each access unit delimiter.
 // Keep all slices, SPS and PPS together for one RTP timestamp and one marker.
 func splitPictures(data []byte, atEOF bool) (int, []byte, error) {
 	if len(data) > 5 {
@@ -33,13 +35,15 @@ func splitPictures(data []byte, atEOF bool) (int, []byte, error) {
 	return 0, nil, nil
 }
 
-// A browser may signal level 3.1 by default but explicitly support receiving
-// level 4.0. RFC 6184 max-recv-level includes the constraint byte and level.
-func acceptsFullHD(offer *webrtc.SessionDescription) bool {
+// acceptsH264Level checks whether an SDP offer advertises H.264 packetization-mode=1
+// for the given 4-hex profile prefix (e.g. "42e0" constrained baseline or "6400" high)
+// at or above minLevel (40 = level 4.0 for 1080p30, 42 = level 4.2 for 1080p50/60).
+func acceptsH264Level(offer *webrtc.SessionDescription, prefix string, minLevel uint64) bool {
 	desc, err := offer.Unmarshal()
 	if err != nil {
 		return false
 	}
+	iop := prefix[2:4]
 	for _, media := range desc.MediaDescriptions {
 		if media.MediaName.Media != "video" {
 			continue
@@ -59,15 +63,15 @@ func acceptsFullHD(offer *webrtc.SessionDescription) bool {
 				params[key] = value
 			}
 			profile := params["profile-level-id"]
-			if params["packetization-mode"] != "1" || len(profile) != 6 || !strings.HasPrefix(profile, "42e0") {
+			if params["packetization-mode"] != "1" || len(profile) != 6 || !strings.HasPrefix(profile, prefix) {
 				continue
 			}
 			for _, v := range []string{profile[2:], params["max-recv-level"]} {
-				if len(v) != 4 || !strings.HasPrefix(v, "e0") {
+				if len(v) != 4 || !strings.HasPrefix(v, iop) {
 					continue
 				}
 				level, err := strconv.ParseUint(v[2:], 16, 8)
-				if err == nil && level >= 40 {
+				if err == nil && level >= minLevel {
 					return true
 				}
 			}
@@ -76,7 +80,17 @@ func acceptsFullHD(offer *webrtc.SessionDescription) bool {
 	return false
 }
 
-func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []byte, ip net.IP) error {
+// A browser may signal level 3.1 by default but explicitly support receiving
+// level 4.0. RFC 6184 max-recv-level includes the constraint byte and level.
+func acceptsFullHD(offer *webrtc.SessionDescription) bool {
+	return acceptsH264Level(offer, "42e0", 40)
+}
+
+func acceptsFullHDHigh(offer *webrtc.SessionDescription) bool {
+	return acceptsH264Level(offer, "6400", 40)
+}
+
+func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []byte, ip net.IP, setLive func(video.LiveControl)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var remote webrtc.SessionDescription
@@ -86,12 +100,29 @@ func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []
 	if remote.Type != webrtc.SDPTypeOffer {
 		return errors.New("expected SDP offer")
 	}
+	useV4L2 := cfg.CanV4L2()
+	highProfile := false
+	v4l2FPS := cfg.FPS
 	profile := "42e01f"
 	if cfg.FullHD() {
-		if !acceptsFullHD(&remote) {
+		if useV4L2 && acceptsFullHDHigh(&remote) {
+			highProfile = true
+			profile = "640028"
+			if v4l2FPS > 30 && acceptsH264Level(&remote, "6400", 42) {
+				profile = "64002a"
+			} else if v4l2FPS > 30 {
+				v4l2FPS = 30
+			}
+		} else if acceptsFullHD(&remote) {
+			profile = "42e028"
+			if useV4L2 && v4l2FPS > 30 && acceptsH264Level(&remote, "42e0", 42) {
+				profile = "42e02a"
+			} else if v4l2FPS > 30 {
+				v4l2FPS = 30
+			}
+		} else {
 			return errors.New("no 1080p H.264 receive capability")
 		}
-		profile = "42e028"
 	}
 	var se webrtc.SettingEngine
 	// Only advertise the address serving the KVM. No public STUN or TURN servers.
@@ -131,11 +162,36 @@ func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []
 	if err != nil {
 		return err
 	}
-	// Reading RTCP drives Pion's NACK responder. A fresh IDR repeats headers every second.
+
+	var liveMu sync.Mutex
+	var live video.LiveControl
+	registerLive := func(ctrl video.LiveControl) {
+		liveMu.Lock()
+		live = ctrl
+		liveMu.Unlock()
+		if setLive != nil {
+			setLive(ctrl)
+		}
+	}
+	defer registerLive(nil)
+
+	// Reading RTCP drives Pion's NACK responder and wires PLI/FIR directly to V4L2 force_key_frame.
 	go func() {
 		for {
-			if _, _, err := sender.ReadRTCP(); err != nil {
+			pkts, _, err := sender.ReadRTCP()
+			if err != nil {
 				return
+			}
+			for _, pkt := range pkts {
+				switch pkt.(type) {
+				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+					liveMu.Lock()
+					ctrl := live
+					liveMu.Unlock()
+					if ctrl != nil {
+						ctrl.ForceKeyframe()
+					}
+				}
 			}
 		}
 	}()
@@ -170,16 +226,54 @@ func serveRTC(ctx context.Context, c *websocket.Conn, cfg video.Config, offer []
 		return setup.Err()
 	}
 	stop()
-	packets := rtp.NewPacketizer(1100, 0, 0, &codecs.H264Payloader{}, rtp.NewRandomSequencer(), 90000)
+
+	// 1180-byte MTU fits cleanly inside Tailscale's 1280-byte WireGuard MTU with zero IP fragmentation.
+	packets := rtp.NewPacketizer(1180, 0, 0, &codecs.H264Payloader{}, rtp.NewRandomSequencer(), 90000)
+	var startTS time.Time
+	var prev90k uint32
+	sendFrame := func(frame []byte, ts time.Time) error {
+		if startTS.IsZero() {
+			startTS = ts
+		} else {
+			ts90k := uint32(ts.Sub(startTS).Nanoseconds() * 90 / 1_000_000)
+			delta := ts90k - prev90k
+			if delta == 0 {
+				delta = 1
+			} else if delta > 90000*5 {
+				delta = uint32(90000 / max(1, cfg.FPS))
+			}
+			packets.SkipSamples(delta)
+			prev90k = ts90k
+		}
+		for _, packet := range packets.Packetize(frame, 0) {
+			if err := track.WriteRTP(packet); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if useV4L2 {
+		opts := video.V4L2Options{
+			HighProfile: highProfile,
+			Bitrate:     video.ParseBitrate(cfg.Bitrate, 10_000_000),
+			FPS:         v4l2FPS,
+			MinQP:       12,
+			MaxQP:       42,
+			GOPSeconds:  10,
+		}
+		return cfg.RunV4L2(ctx, opts, registerLive, func(f video.Frame) error {
+			return sendFrame(f.Data, f.Timestamp)
+		})
+	}
+
 	return cfg.Run(ctx, true, func(stream io.Reader) error {
 		scan := bufio.NewScanner(stream)
 		scan.Buffer(make([]byte, 64<<10), 4<<20)
 		scan.Split(splitPictures)
 		for scan.Scan() {
-			for _, packet := range packets.Packetize(scan.Bytes(), uint32(90000/cfg.FPS)) {
-				if err := track.WriteRTP(packet); err != nil {
-					return err
-				}
+			if err := sendFrame(scan.Bytes(), time.Now()); err != nil {
+				return err
 			}
 		}
 		return scan.Err()

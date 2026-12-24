@@ -55,7 +55,8 @@ func New(d Deps) http.Handler {
 		detail, _ := s.Video.Profile("detail")
 		json.NewEncoder(w).Encode(map[string]any{
 			"relative": s.Mouse.HasRel(), "rtc": s.Video.CanRTC(), "fps": s.Video.FPS, "fullHD": s.Video.FullHD(),
-			"detailHardware": detail.RTCEncoder() == "h264_v4l2m2m",
+			"detailHardware": detail.CanV4L2() || detail.RTCEncoder() == "h264_v4l2m2m",
+			"zeroCopy":       detail.CanV4L2(),
 		})
 	}))
 	mux.HandleFunc("GET /ws/video", s.guard(s.video))
@@ -143,13 +144,52 @@ func (s *srv) video(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Keep reading disconnects even if FFmpeg is blocked waiting on HDMI.
-	go func() { _, _, _ = c.Read(r.Context()); cancel() }()
+	var liveMu sync.Mutex
+	var live video.LiveControl
+	setLive := func(ctrl video.LiveControl) {
+		liveMu.Lock()
+		live = ctrl
+		liveMu.Unlock()
+	}
+	// Keep reading disconnects and live video controls even if capture is waiting on HDMI.
+	go func() {
+		defer cancel()
+		for {
+			typ, data, rerr := c.Read(r.Context())
+			if rerr != nil {
+				return
+			}
+			if typ != websocket.MessageText {
+				continue
+			}
+			var cmd struct {
+				T   string `json:"t"`
+				Bps int    `json:"bps"`
+			}
+			if json.Unmarshal(data, &cmd) != nil {
+				continue
+			}
+			liveMu.Lock()
+			ctrl := live
+			liveMu.Unlock()
+			if ctrl == nil {
+				continue
+			}
+			switch cmd.T {
+			case "bitrate":
+				if cmd.Bps > 0 {
+					ctrl.SetBitrate(cmd.Bps)
+				}
+			case "keyframe":
+				ctrl.ForceKeyframe()
+			}
+		}
+	}()
 	s.capture.Lock()
 	if ctx.Err() == nil {
 		if rtc {
 			local := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
-			err = serveRTC(ctx, c, cfg, offer, local.IP)
+			err = serveRTC(ctx, c, cfg, offer, local.IP, setLive)
 		} else {
 			err = cfg.Run(ctx, false, func(stream io.Reader) error { return sendMP4(ctx, c, stream) })
 		}

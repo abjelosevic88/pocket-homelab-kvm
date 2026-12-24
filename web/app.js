@@ -104,7 +104,11 @@ $("login").onsubmit = async (e) => {
     }
     cfg = await config();
     if (!cfg) return idle("Enter your Pi access key.", false);
-    cfg.hdRTC = cfg.rtc && !!window.RTCPeerConnection && (await canReceiveDetail());
+    const hdCap = cfg.rtc && !!window.RTCPeerConnection ? await canReceiveDetail() : { base: false, high: false };
+    cfg.hdRTC = hdCap.base || hdCap.high;
+    cfg.hdHigh = hdCap.high;
+    cfg.hdBase42 = !!hdCap.base42;
+    cfg.hdHigh42 = !!hdCap.high42;
     $("mousemode").querySelector('[value="rel"]').disabled = !cfg.relative;
     if (!cfg.relative && mouseMode === "rel") mouseMode = $("mousemode").value = "abs";
     $("idle").classList.add("hidden");
@@ -232,6 +236,7 @@ function start(retry) {
     rtt: null,
     queue: [],
     pending: 0,
+    rateIdx: 3,
     pointer: new AutoPointer(),
   });
   setStatus("Connecting…");
@@ -299,37 +304,45 @@ function painted(a) {
   };
 }
 // Chrome often advertises a default level of 3.1 even with a 1080p decoder.
-// Only extend the receiving limit when the browser confirms the exact mode.
+// Check both High (sharper text) and Constrained Baseline 1080p decode support.
 async function canReceiveDetail() {
-  try {
-    const video = {
-      contentType: "video/H264;profile-level-id=42e028;packetization-mode=1",
-      width: 1920,
-      height: 1080,
-      bitrate: 5000000,
-      framerate: 30,
-    };
-    const info = await Promise.race([
-      navigator.mediaCapabilities.decodingInfo({ type: "webrtc", video }),
-      new Promise((resolve) => setTimeout(() => resolve(null), 1200)),
-    ]);
-    return !!info?.supported;
-  } catch {
-    return false;
-  }
+  const probe = async (profile, framerate) => {
+    try {
+      const video = {
+        contentType: `video/H264;profile-level-id=${profile};packetization-mode=1`,
+        width: 1920,
+        height: 1080,
+        bitrate: 10000000,
+        framerate,
+      };
+      const info = await Promise.race([
+        navigator.mediaCapabilities.decodingInfo({ type: "webrtc", video }),
+        new Promise((resolve) => setTimeout(() => resolve(null), 1200)),
+      ]);
+      return !!info?.supported;
+    } catch {
+      return false;
+    }
+  };
+  const [high42, base42, high, base] = await Promise.all([
+    probe("64002a", 50),
+    probe("42e02a", 50),
+    probe("640028", 30),
+    probe("42e028", 30),
+  ]);
+  return { high: high42 || high, base: base42 || base, high42, base42 };
 }
 
 function detailOffer(description) {
   // RFC 6184 defines max-recv-level as profile-iop followed by level_idc.
   // Preserve the original payload IDs, profile, ICE credentials and local SDP.
+  const baseLvl = cfg?.hdBase42 ? "e02a" : "e028";
+  const highLvl = cfg?.hdHigh42 ? "002a" : "0028";
   const sdp = description.sdp.replace(/^a=fmtp:\d+ [^\r\n]+/gm, (line) => {
-    if (
-      !/profile-level-id=42e01f/i.test(line) ||
-      !/packetization-mode=1/.test(line) ||
-      /max-recv-level=/i.test(line)
-    )
-      return line;
-    return line + ";max-recv-level=e028";
+    if (!/packetization-mode=1/.test(line) || /max-recv-level=/i.test(line)) return line;
+    if (/profile-level-id=42e01f/i.test(line)) return line + ";max-recv-level=" + baseLvl;
+    if (cfg?.hdHigh && /profile-level-id=64001f/i.test(line)) return line + ";max-recv-level=" + highLvl;
+    return line;
   });
   return { type: description.type, sdp };
 }
@@ -341,12 +354,27 @@ function openRTC(a) {
     (c) =>
       c.mimeType.toLowerCase() === "video/h264" &&
       c.sdpFmtpLine?.includes("packetization-mode=1") &&
-      (!a.fullHD || /profile-level-id=42e0/i.test(c.sdpFmtpLine)),
+      (!a.fullHD ||
+        /profile-level-id=42e0/i.test(c.sdpFmtpLine) ||
+        (cfg?.hdHigh && /profile-level-id=6400/i.test(c.sdpFmtpLine))),
   );
   if (a.fullHD && !codecs?.length) throw Error("No compatible H.264 decoder");
-  if (codecs?.length) rx.setCodecPreferences?.(codecs);
+  if (codecs?.length) {
+    if (a.fullHD && cfg?.hdHigh) {
+      codecs.sort((x, y) => {
+        const xh = /profile-level-id=6400/i.test(x.sdpFmtpLine || "") ? 0 : 1;
+        const yh = /profile-level-id=6400/i.test(y.sdpFmtpLine || "") ? 0 : 1;
+        return xh - yh;
+      });
+    }
+    rx.setCodecPreferences?.(codecs);
+  }
   pc.ontrack = (e) => {
     if (a !== active) return;
+    if (e.receiver) {
+      if ("playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0;
+      if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0;
+    }
     screen.srcObject = new MediaStream([e.track]);
     screen.play().catch(() => {});
   };
@@ -506,7 +534,13 @@ async function monitor(a) {
   const timing =
     a.delay != null ? a.delay + " ms video estimate" : buffer != null ? buffer + " ms buffered" : "";
   $("stats").textContent = [
-    a.rtc ? (a.fullHD && cfg.detailHardware ? "WebRTC · HW" : "WebRTC") : "WebSocket",
+    a.rtc
+      ? a.fullHD && cfg.zeroCopy
+        ? "WebRTC · V4L2"
+        : a.fullHD && cfg.detailHardware
+          ? "WebRTC · HW"
+          : "WebRTC"
+      : "WebSocket",
     screen.videoHeight + "p",
     fps + " fps",
     rate.toFixed(2) + " Mb/s",
@@ -518,11 +552,34 @@ async function monitor(a) {
   if (now - a.started < 5000) return;
   failures = 0;
   if (quality.value !== "auto") return;
-  const expected = [15, 24, cfg.fps, 30][level];
+  const expected = a.rtc && a.fullHD && cfg.zeroCopy ? 24 : [15, 24, cfg.fps, 30][level];
   const poor = loss > 0.035 || a.rtt > 220 || fps < expected * 0.72 || a.jumps >= 2;
   a.jumps = 0;
   a.bad = poor ? a.bad + 1 : Math.max(0, a.bad - 1);
   a.good = !poor && loss < 0.01 && a.rtt < 90 && fps >= expected * 0.9 ? a.good + 1 : 0;
+  // On zero-copy V4L2 M2M, adapt bitrate live without restarting the encoder.
+  if (a.rtc && a.fullHD && cfg.zeroCopy && a.video?.readyState === WebSocket.OPEN) {
+    const ladder = [2000000, 3500000, 6000000, 10000000, 14000000];
+    if (a.bad >= 2 && a.rateIdx > 0) {
+      a.rateIdx--;
+      a.bad = 0;
+      a.good = 0;
+      upgradeAfter = now + 20000;
+      a.video.send(JSON.stringify({ t: "bitrate", bps: ladder[a.rateIdx] }));
+      return;
+    }
+    if (
+      a.good >= 15 &&
+      now > upgradeAfter &&
+      a.rateIdx < ladder.length - 1 &&
+      (a.rateIdx + 1 < ladder.length - 1 || a.rtt < 35)
+    ) {
+      a.rateIdx++;
+      a.good = 0;
+      a.video.send(JSON.stringify({ t: "bitrate", bps: ladder[a.rateIdx] }));
+      return;
+    }
+  }
   if (now - lastChange < 9000) return;
   if (a.bad >= 3 && level > 0) {
     level--;
