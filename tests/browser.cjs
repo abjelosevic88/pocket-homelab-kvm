@@ -78,6 +78,38 @@ async function run() {
     await p.waitForFunction(() => document.querySelector("video").currentTime > 15);
     assert.match(await p.textContent("#stats"), /WebSocket/);
     console.log("MP4 passed the 12s buffer trim");
+    await p.mouse.move(20, 12);
+    assert(await p.isHidden("#bar"));
+    await p.click("#barToggle");
+    assert(await p.isVisible("#bar"));
+    for (const x of [20, 640, 1250]) {
+      await p.mouse.move(x, 12);
+      assert.equal(await p.evaluate((x) => document.elementFromPoint(x, 12).id, x), "screen");
+    }
+    messages.length = 0;
+    await p.mouse.click(20, 12);
+    await p.waitForTimeout(100);
+    assert(await p.isHidden("#bar"));
+    assert(messages.some((m) => m.t === "ma" && m.b === 1));
+    assert.equal(messages.filter((m) => m.t === "ma").at(-1).b, 0);
+    await p.click("#barToggle");
+    await p.click("#barToggle");
+    assert(await p.isHidden("#bar"));
+    messages.length = 0;
+    const handle = await p.locator("#barToggle").boundingBox();
+    const x = handle.x + 10, y = handle.y + 15;
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.mouse.move(x, y + 120, { steps: 5 });
+    await p.mouse.up();
+    assert(await p.isHidden("#bar"));
+    assert.equal(await p.evaluate(([x,y]) => document.elementFromPoint(x,y).id, [x,y]), "screen");
+    await p.mouse.down();
+    await p.mouse.move(x, y, { steps: 5 });
+    await p.mouse.up();
+    assert(await p.isHidden("#bar"));
+    messages.length = 0;
+    console.log("Menu-bar hover, remote Apple menu click and draggable controls passed");
     await p.evaluate(() => {
       for (let i = 1; i <= 80; i++)
         document.querySelector("video").dispatchEvent(new PointerEvent("pointermove", { clientX: i }));

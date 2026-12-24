@@ -66,7 +66,10 @@ body {
   position: fixed;
   left: 0;
   right: 0;
-  top: 0;
+  top: max(48px, 5dvh, env(safe-area-inset-top));
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  touch-action: pan-y;
   height: auto;
   min-height: 44px;
   flex-wrap: wrap;
@@ -75,14 +78,16 @@ body {
   gap: 8px;
   padding: 0 10px;
   background: #0b0f14ef;
-  padding-top: max(6px, env(safe-area-inset-top));
+  padding-top: 6px;
   padding-bottom: 6px;
   opacity: 0;
-  transition: opacity 0.2s;
+  visibility: hidden;
+  transition: opacity 0.15s;
   pointer-events: none;
 }
-#bar:hover,
-#bar.show {
+#bar.show,
+#bar.busy {
+  visibility: visible;
   opacity: 1;
   pointer-events: auto;
 }
@@ -152,21 +157,30 @@ body {
 #message:empty {
   display: none;
 }
-#bar {
-  height: auto;
-  min-height: auto;
-  min-height: 44px;
-  flex-wrap: wrap;
-  flex-wrap: wrap;
-  background: #0b0f14ef;
-  padding-block: 6px;
+#barToggle {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  top: clamp(75px, var(--button-y, 50%), calc(100% - 30px));
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 46px;
+  padding: 0;
+  background: #101823c9;
+  color: #f1f5fb;
+  border: 1px solid #ffffff38;
+  border-radius: 10px;
+  touch-action: none;
+  cursor: pointer;
 }
-#bar:focus-within,
-#bar.busy {
-  opacity: 1;
-  pointer-events: auto;
+#barToggle:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: #1c446c;
+  border-color: #8dc1ff;
 }
-
+#bar[hidden] + #barToggle {
+  display: none;
+}
 #bar[hidden] {
   display: none;
 }

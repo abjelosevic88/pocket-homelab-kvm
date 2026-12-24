@@ -124,7 +124,7 @@ const remoteText = (() => {
     if (dialog.open) return;
     code.value = "";
     button.blur();
-    bar.classList.remove("show");
+    toggleBar(false);
     render();
   };
   $("textAlert").onpointerdown = release;

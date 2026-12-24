@@ -14,7 +14,7 @@ let viewer,
   upgradeAfter,
   mouseMode = "abs",
   kbLocked = false;
-let motion, motionFrame, barTimer;
+let motion, motionFrame;
 
 const view = $("view");
 const quality = $("quality");
@@ -69,6 +69,7 @@ function setStatus(text, color = "wait") {
 function idle(message, signedIn) {
   clearTimeout(retryTimer);
   dispose();
+  toggleBar(false);
   bar.hidden = true;
   $("idle").classList.remove("hidden");
   $("key").hidden = signedIn;
@@ -282,7 +283,6 @@ function painted(a) {
     if (a !== active) return;
     a.pong = performance.now();
     setStatus("Live", "ok");
-    flashBar();
   };
   input.onclose = () => recover(a, "Input lost");
   input.onmessage = (e) => {
@@ -631,6 +631,7 @@ function pointer(e, move = false, w = 0) {
 }
 screen.addEventListener("pointermove", (e) => pointer(e, true));
 screen.addEventListener("pointerdown", (e) => {
+  toggleBar(false);
   if (pasteJob) release();
   e.preventDefault();
   document.activeElement?.blur();
@@ -708,7 +709,7 @@ $("images").onclick = () => {
 $("closeImages").onclick = () => imageDialog.close();
 imageDialog.addEventListener("close", () => {
   $("images").blur();
-  bar.classList.remove("show");
+  toggleBar(false);
 });
 // The remote Mac puts the screenshot on its own clipboard. Only send the
 // requested shortcut, never an Enter key or an automatic follow-up paste.
@@ -759,17 +760,33 @@ document.addEventListener("fullscreenchange", () => {
   }
 });
 
-// Reveal the top bar when the pointer is near the top or on tap.
-function flashBar() {
-  const bar = $("bar");
-  bar.classList.add("show");
-  clearTimeout(barTimer);
-  barTimer = setTimeout(() => bar.classList.remove("show"), 2500);
+// Keep the remote menu bar clickable, even while the controls are open.
+function toggleBar(open) {
+  bar.classList.toggle("show", open);
+  $("barToggle").setAttribute("aria-expanded", String(open));
 }
-window.addEventListener("mousemove", (e) => {
-  if (e.clientY < 60) flashBar();
-});
-window.addEventListener("touchstart", flashBar, { passive: true });
+const handle = $("barToggle");
+let handleDrag, moved = false;
+handle.onpointerdown = (e) => {
+  if (!e.isPrimary || e.button !== 0) return;
+  release();
+  moved = false;
+  handleDrag = { id: e.pointerId, start: e.clientY, top: handle.offsetTop };
+  handle.setPointerCapture(e.pointerId);
+};
+handle.onpointermove = (e) => {
+  if (handleDrag?.id !== e.pointerId) return;
+  const dy = e.clientY - handleDrag.start;
+  if (!moved && Math.abs(dy) < 5) return;
+  moved = true;
+  const y = Math.min(innerHeight - 30, Math.max(75, handleDrag.top + dy));
+  handle.style.setProperty("--button-y", (100 * y) / innerHeight + "%");
+};
+handle.onlostpointercapture = () => { handleDrag = null; };
+handle.onclick = (e) => {
+  if (!moved || !e.detail) toggleBar(!bar.classList.contains("show"));
+  handle.blur();
+};
 
 // Register the service worker for installability (PWA).
 if ("serviceWorker" in navigator)

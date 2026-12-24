@@ -57,6 +57,13 @@ and input round-trip time. Video timing shows a browser estimate when available,
 or the local MP4 buffer depth. Neither measures the full click-to-screen delay.
 Fullscreen keyboard capture depends on browser support and permission.
 
+### KVM controls
+
+Click the sliders button on the right to show or hide the toolbar. Drag the
+button up or down if it covers a control.
+It opens below the remote menu bar. Clicking the desktop dismisses the toolbar
+and sends that same click to the remote computer.
+
 ### Display size
 
 **Fill window** fills the available space in landscape. It may stretch the
