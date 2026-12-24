@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=10" />
+    <link rel="stylesheet" href="style.css?v=11" />
   </head>
   <body>
     <div id="stage">
@@ -70,6 +70,17 @@
       <button id="logout">Sign out</button>
     </div>
 
+    <output id="pasteStatus" role="status" hidden></output>
+    <dialog id="pasteDialog" class="imageCard" aria-labelledby="pasteHeading">
+      <h2 id="pasteHeading">Paste text</h2>
+      <p id="pasteHint"></p>
+      <textarea id="pasteReview" aria-label="Review text" rows="6" autocomplete="off" spellcheck="false" autocapitalize="off"></textarea>
+      <div class="imageRow">
+        <button id="cancelPaste">Cancel</button>
+        <button id="pasteLines">Use ⇧Enter</button>
+        <button id="pasteLine" class="primary">Paste as one line</button>
+      </div>
+    </dialog>
     <dialog id="imageDialog" aria-labelledby="imageTitle">
       <div class="imageRow">
         <h2 id="imageTitle">Paste an image</h2>
@@ -92,19 +103,20 @@
       </section>
       <section>
         <h3>Screenshot on the remote Mac</h3>
-        <p>Copy the whole screen or drag to select an area. Then click the chat box and press ⌘V.</p>
+        <p>Copy the whole screen or drag to select an area. Then click the chat box and press ⌥⌘V.</p>
         <div class="imageRow">
           <button id="captureArea">Select area</button>
           <button id="captureScreen">Copy full screen</button>
         </div>
       </section>
       <section>
-        <button id="pasteRemote">Paste remote clipboard ⌘V</button>
-        <p>Focus the chat box on the remote Mac before pasting.</p>
+        <button id="pasteRemote">Paste remote clipboard ⌥⌘V</button>
+        <p>Use ⌘V for local text. Use ⌥⌘V for anything already copied on the remote Mac.</p>
       </section>
     </dialog>
     <script src="pointer.js?v=9"></script>
-    <script src="app.js?v=13"></script>
-    <script src="images.js?v=1"></script>
+    <script src="app.js?v=14"></script>
+    <script src="paste.js?v=1"></script>
+    <script src="images.js?v=2"></script>
   </body>
 </html>

@@ -286,6 +286,7 @@ function painted(a) {
   input.onclose = () => recover(a, "Input lost");
   input.onmessage = (e) => {
     const m = JSON.parse(e.data);
+    if (m.t === "pasted" && a === active) pasted(m);
     if (m.t === "ping") {
       a.pong = performance.now();
       a.rtt = Math.round(a.pong - m.x);
@@ -544,6 +545,7 @@ function send(msg) {
   }
 }
 function release() {
+  cancelPaste();
   scrollGesture = null;
   cancelAnimationFrame(motionFrame);
   motionFrame = 0;
@@ -582,7 +584,8 @@ window.addEventListener("online", () => {
 const passthrough = new Set(["F5", "F11", "F12"]);
 for (const event of ["keydown", "keyup"]) {
   window.addEventListener(event, (e) => {
-    if (!active?.pong || $("imageDialog").open || e.target.closest?.("input,select,button")) return;
+    if (!active?.pong || $("imageDialog").open || $("pasteDialog").open || e.target.closest?.("input,select,button,textarea")) return;
+    if (pasteKey(e)) return;
     if (!kbLocked && passthrough.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) send({ t: "k", a: event === "keydown" ? "d" : "u", c: e.code });
@@ -622,6 +625,7 @@ function pointer(e, move = false, w = 0) {
 }
 screen.addEventListener("pointermove", (e) => pointer(e, true));
 screen.addEventListener("pointerdown", (e) => {
+  if (pasteJob) release();
   e.preventDefault();
   document.activeElement?.blur();
   if (mouseMode === "rel" && document.pointerLockElement !== screen) {

@@ -83,12 +83,28 @@ step. Fast flicks send at most one step every 50 ms without queuing extra
 steps. Changing direction or pausing for over 200 ms clears partial movement.
 Horizontal swipes and trackpad pinch gestures send no wheel steps.
 
+### Paste text from your clipboard
+
+Focus a field on the remote computer, then press **⌘V** in the viewer
+(**Ctrl+V** on Windows or Linux). The browser handles the paste gesture and
+the Pi types the plain text over USB. The remote clipboard stays unchanged.
+No receiver page is needed. Use **⌥⌘V** or **Images → Paste remote clipboard**
+to paste the remote Mac's own clipboard.
+
+The target needs a US keyboard layout with Caps Lock off. The viewer sends
+printable ASCII and expands tabs to four spaces. For other characters you
+can edit the text before sending. For multiple lines, choose one line or
+use Shift+Enter only where that shortcut inserts a line break. Some apps
+submit text on Shift+Enter. Press **Esc** to stop a long paste. Losing focus,
+disconnecting or clicking the remote screen also stops further chunks.
+Up to 12 characters already on the way can still arrive.
+
 ### Pasting images
 
 Open **Images** on the viewer toolbar. For a screenshot of the remote Mac,
 choose **Select area** and drag on the remote desktop, or choose **Copy full
 screen**. The viewer sends the macOS screenshot-to-clipboard shortcut. Focus
-the destination on that Mac and press ⌘V or use **Paste remote clipboard**.
+the destination on that Mac and press ⌥⌘V or use **Paste remote clipboard**.
 The keyboard shortcuts depend on the remote Mac's settings.
 
 To send an existing local image, both browsers need permitted access to the
@@ -99,7 +115,7 @@ same private HTTPS site. Keep the receiver on the private network.
 2. In the connected viewer, open **Images** and paste, drop or choose the image.
    Check the preview, enter the code from the destination and click **Send image**.
 3. On the destination, check the preview and click **Copy image**. Focus the
-   desired chat box and paste. The viewer never presses Enter for you.
+   desired chat box and press ⌥⌘V in the viewer.
 
 Codes and received previews each expire after two minutes. Only an authenticated
 active viewer can send. The receiver has no control privileges. The server relays

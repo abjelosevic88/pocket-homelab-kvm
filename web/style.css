@@ -301,3 +301,32 @@ body {
 #code:empty {
   display: none;
 }
+
+#pasteStatus {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #131c29;
+  border: 1px solid #44526a;
+  padding: 9px 16px;
+  color: white;
+  border-radius: 12px;
+  pointer-events: none;
+}
+#pasteReview {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px;
+  margin: 4px 0 16px;
+  color: inherit;
+  background: #090f17;
+  border: 1px solid #354358;
+  border-radius: 8px;
+  user-select: text;
+  -webkit-user-select: text;
+  resize: vertical;
+}
+#pasteDialog button:disabled {
+  opacity: .5;
+}

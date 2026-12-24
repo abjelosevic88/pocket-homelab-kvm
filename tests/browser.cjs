@@ -1,8 +1,12 @@
-// Run against a throwaway, loopback-only KVM with synthetic video and no HID.
+// Run against a throwaway, loopback-only KVM with synthetic video and a mock keyboard.
 const { chromium } = require("playwright");
 const { spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const mock = fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "kvm-usb-"));
+const keyboard = mock + "/reports";
+fs.writeFileSync(keyboard, "");
 const key = randomBytes(32).toString("hex");
 const addr = "127.0.0.1:19489";
 const url = "http://" + addr;
@@ -14,7 +18,7 @@ const server = spawn(
     "-ffmpeg",
     __dirname + "/source.py",
     "-hid-keyboard",
-    "",
+    keyboard,
     "-hid-mouse",
     "",
     "-hid-mouse-rel",
@@ -117,6 +121,7 @@ async function run() {
     assert.deepEqual(messages.filter((m) => m.w).map((m) => m.w), [-1, 1]);
     console.log("Trackpad distance, flick limit, wheel direction and release passed");
     await require("./images.cjs")(b, p, url, messages);
+    await require("./paste.cjs")(p, url, messages, keyboard);
     // Feed the detector controlled images in Chromium. It must never create
     // any control messages, even when the active desktop geometry changes.
     messages.length = 0;
@@ -323,4 +328,8 @@ run()
     console.error(e);
     process.exitCode = 1;
   })
-  .finally(() => server.kill());
+  .finally(() => {
+    server.kill();
+    fs.unlinkSync(keyboard);
+    fs.rmdirSync(mock);
+  });

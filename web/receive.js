@@ -75,7 +75,7 @@ copy.onclick = async () => {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
     if (image !== png) return;
     clearImage();
-    statusText.textContent = "Image copied. Switch to your chat box and press ⌘V or Ctrl+V.";
+    statusText.textContent = "Image copied. Focus your chat and use ⌥⌘V through Pocket KVM or paste directly on this computer.";
   } catch {
     if (image === png)
       statusText.textContent = "Clipboard access failed. Allow image copying in this browser and try again.";

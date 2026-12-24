@@ -102,7 +102,7 @@
       if (res.ok) {
         clear();
         note.textContent =
-          "Sent. Close this panel, click Copy image on the remote Mac, then paste in chat with ⌘V.";
+          "Sent. Close this panel, click Copy image on the remote Mac, then paste in chat with ⌥⌘V.";
       } else {
         note.textContent =
           res.status === 410

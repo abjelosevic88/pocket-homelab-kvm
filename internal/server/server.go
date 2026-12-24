@@ -204,15 +204,18 @@ func (s *srv) snapshot(w http.ResponseWriter, r *http.Request) {
 
 // inMsg is one keyboard or mouse event from the browser.
 type inMsg struct {
-	T  string  `json:"t"`            // k=key, kr=release all, ma=mouse abs, mr=mouse rel
-	A  string  `json:"a,omitempty"`  // key action: d=down, u=up
-	C  string  `json:"c,omitempty"`  // KeyboardEvent.code
-	X  float64 `json:"x,omitempty"`  // abs x fraction 0..1
-	Y  float64 `json:"y,omitempty"`  // abs y fraction 0..1
-	Dx int     `json:"dx,omitempty"` // rel dx
-	Dy int     `json:"dy,omitempty"` // rel dy
-	B  int     `json:"b,omitempty"`  // button bitmask
-	W  int     `json:"w,omitempty"`  // wheel step
+	T      string  `json:"t"`            // k=key, kr=release all, ma=mouse abs, mr=mouse rel
+	A      string  `json:"a,omitempty"`  // key action: d=down, u=up
+	C      string  `json:"c,omitempty"`  // KeyboardEvent.code
+	X      float64 `json:"x,omitempty"`  // abs x fraction 0..1
+	Y      float64 `json:"y,omitempty"`  // abs y fraction 0..1
+	Dx     int     `json:"dx,omitempty"` // rel dx
+	Dy     int     `json:"dy,omitempty"` // rel dy
+	B      int     `json:"b,omitempty"`  // button bitmask
+	W      int     `json:"w,omitempty"`  // wheel step
+	Text   string  `json:"text,omitempty"`
+	Breaks bool    `json:"breaks,omitempty"`
+	Seq    uint64  `json:"seq,omitempty"`
 }
 
 func (s *srv) input(w http.ResponseWriter, r *http.Request) {
@@ -278,6 +281,14 @@ func (s *srv) input(w http.ResponseWriter, r *http.Request) {
 			}
 		case "kr":
 			release()
+		case "paste":
+			// Acknowledge only the sequence number. Clipboard contents stay
+			// out of replies and logs, and failed chunks are never replayed.
+			ok := s.Keyboard != nil && s.Keyboard.Paste(v.ctx, m.Text, m.Breaks) == nil
+			ack, _ := json.Marshal(map[string]any{"t": "pasted", "seq": m.Seq, "ok": ok})
+			ctx, stop := context.WithTimeout(v.ctx, 2*time.Second)
+			err = c.Write(ctx, websocket.MessageText, ack)
+			stop()
 		case "ma":
 			if s.Mouse.HasAbs() {
 				err = s.Mouse.Absolute(m.X, m.Y, m.B, m.W)
