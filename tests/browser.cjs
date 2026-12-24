@@ -67,7 +67,17 @@ async function run() {
     await p.keyboard.press("KeyA");
     await p.waitForTimeout(80);
     assert(fs.statSync(keyboard).size > beforeKey, "WebRTC DataChannel key did not reach USB keyboard");
-    console.log("Full HD WebRTC and direct DataChannel input rendered");
+    assert.equal(await p.locator("#screen").evaluate((el) => el.classList.contains("nocursor")), true);
+    await p.click("#barToggle");
+    assert.equal(await p.locator("#screen").evaluate((el) => el.classList.contains("nocursor")), false);
+    await p.click("#hideCursor");
+    await p.click("#barToggle");
+    assert.equal(await p.locator("#screen").evaluate((el) => el.classList.contains("nocursor")), false);
+    await p.click("#barToggle");
+    await p.click("#hideCursor");
+    await p.click("#barToggle");
+    assert.equal(await p.locator("#screen").evaluate((el) => el.classList.contains("nocursor")), true);
+    console.log("Full HD WebRTC, direct DataChannel input and Hide cursor toggle passed");
     await p.selectOption("#transport", "mp4", { force: true });
     await p.waitForFunction(
       () => active && !active.rtc && active.pong && document.querySelector("video").videoHeight === 1080,

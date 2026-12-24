@@ -18,12 +18,33 @@ let motion, motionFrame;
 
 const view = $("view");
 const quality = $("quality");
-let preferredView;
+let preferredView,
+  hideCursor = true;
 try {
   preferredView = localStorage.getItem("kvm.view");
   const saved = localStorage.getItem("kvm.quality");
   if (profiles.includes(saved)) quality.value = saved;
+  if (localStorage.getItem("kvm.hideCursor") === "0") hideCursor = false;
 } catch {}
+
+function updateCursor() {
+  const hide =
+    hideCursor &&
+    !!active?.pong &&
+    !active.waiting &&
+    mouseMode !== "off" &&
+    !bar.classList.contains("show");
+  screen.classList.toggle("nocursor", hide);
+  $("hideCursor").classList.toggle("on", hideCursor);
+}
+$("hideCursor").onclick = () => {
+  hideCursor = !hideCursor;
+  try {
+    localStorage.setItem("kvm.hideCursor", hideCursor ? "1" : "0");
+  } catch {}
+  updateCursor();
+  $("hideCursor").blur();
+};
 
 function sizeDesktop() {
   const mode = preferredView || (innerWidth >= innerHeight ? "fill" : "fit");
@@ -65,6 +86,7 @@ function setStatus(text, color = "wait") {
   $("status").textContent = text;
   $("dot").className = "dot " + color;
   bar.classList.toggle("busy", color !== "ok");
+  updateCursor();
 }
 function idle(message, signedIn) {
   clearTimeout(retryTimer);
@@ -173,6 +195,7 @@ function dispose() {
   remoteText.disconnect();
   release();
   active = null;
+  updateCursor();
   sizeDesktop();
   clearInterval(a.timer);
   if (a.callback) screen.cancelVideoFrameCallback(a.callback);
@@ -821,6 +844,7 @@ screen.addEventListener(
 $("mousemode").onchange = (e) => {
   release();
   mouseMode = e.target.value;
+  updateCursor();
 
   e.target.blur();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -942,7 +966,9 @@ document.addEventListener("fullscreenchange", () => {
 function toggleBar(open) {
   bar.classList.toggle("show", open);
   $("barToggle").setAttribute("aria-expanded", String(open));
+  updateCursor();
 }
+updateCursor();
 const handle = $("barToggle");
 let handleDrag, moved = false;
 handle.onpointerdown = (e) => {

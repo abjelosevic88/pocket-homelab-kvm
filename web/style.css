@@ -39,6 +39,9 @@ body {
 #screen.fill {
   object-fit: fill;
 }
+#screen.nocursor {
+  cursor: none;
+}
 .overlay {
   position: fixed;
   inset: 0;
