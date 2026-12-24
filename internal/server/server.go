@@ -37,6 +37,7 @@ type viewer struct {
 
 type srv struct {
 	Deps
+	images   imageRelay
 	mu       sync.Mutex
 	owner    *viewer
 	latestID string
@@ -59,6 +60,11 @@ func New(d Deps) http.Handler {
 	}))
 	mux.HandleFunc("GET /ws/video", s.guard(s.video))
 	mux.HandleFunc("GET /ws/input", s.guard(s.input))
+	mux.HandleFunc("GET /ws/receive", s.images.receive)
+	mux.HandleFunc("POST /api/image", s.guard(s.sendImage))
+	mux.HandleFunc("GET /receive", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, d.Static, "receive.html")
+	})
 	mux.HandleFunc("GET /snapshot.jpg", s.guard(s.snapshot))
 	mux.Handle("/", http.FileServer(http.FS(d.Static)))
 	return s.protect(mux)

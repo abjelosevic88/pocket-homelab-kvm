@@ -181,3 +181,123 @@ body {
   color: #b7c6d8;
   padding: 6px;
 }
+
+#imageDialog,
+.imageCard {
+  box-sizing: border-box;
+  width: min(460px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  touch-action: pan-y;
+  background: #111820;
+  color: #e6edf3;
+  border: 1px solid #354358;
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 16px 60px #0008;
+}
+#imageDialog::backdrop {
+  background: #05080c55;
+}
+/* Leave the remote browser's pairing code visible beside the panel. */
+@media (min-width: 1100px) {
+  #imageDialog {
+    margin-right: 16px;
+    width: min(460px, 36vw);
+  }
+}
+@media (max-width: 1099px) {
+  #imageDialog {
+    margin-bottom: 10px;
+    max-height: 48dvh;
+  }
+}
+#imageDialog section {
+  border-top: 1px solid #303a47;
+  padding-top: 16px;
+  margin-top: 16px;
+}
+:is(#imageDialog, .imageCard) :is(h2, h3) {
+  margin: 0;
+  line-height: 1.3;
+}
+:is(#imageDialog, .imageCard) p {
+  color: #b3c1d2;
+  font-size: 13px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+#receiverAddress,
+#code {
+  color: #8dc1ff;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.imageRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:is(#imageDialog, .imageCard) button,
+#imageCode {
+  font: inherit;
+  color: inherit;
+  background: #1b2532;
+  padding: 9px 12px;
+  border: 1px solid #354358;
+  border-radius: 8px;
+}
+:is(#imageDialog, .imageCard) button {
+  cursor: pointer;
+}
+:is(#imageDialog, .imageCard) button.primary {
+  background: #216bd3;
+  color: white;
+}
+:is(#imageDialog, .imageCard) button:hover {
+  border-color: #78adfa;
+}
+#imageDialog button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+#imageCode {
+  min-width: 140px;
+  flex: 1;
+  background: #090f17;
+}
+#dropImage {
+  margin: 14px 0;
+  border: 1px dashed #536b8b;
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 13px;
+  text-align: center;
+}
+#dropImage button {
+  background: none;
+  color: #8dc1ff;
+  padding: 4px;
+  border: none;
+}
+#preview:not([hidden]), #received:not([hidden]) {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto 12px;
+}
+.receive {
+  display: grid;
+  place-items: center;
+}
+#code {
+  display: block;
+  text-align: center;
+  margin: 24px 0;
+  font: 600 clamp(16px, 5vw, 28px) monospace;
+  letter-spacing: 1px;
+}
+#code:empty {
+  display: none;
+}

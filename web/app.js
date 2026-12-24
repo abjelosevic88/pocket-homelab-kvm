@@ -162,6 +162,7 @@ function socket(path) {
 function dispose() {
   const a = active;
   if (!a) return;
+  if ($("imageDialog").open) $("imageDialog").close();
   release();
   active = null;
   sizeDesktop();
@@ -581,7 +582,7 @@ window.addEventListener("online", () => {
 const passthrough = new Set(["F5", "F11", "F12"]);
 for (const event of ["keydown", "keyup"]) {
   window.addEventListener(event, (e) => {
-    if (!active?.pong || e.target.closest?.("input,select,button")) return;
+    if (!active?.pong || $("imageDialog").open || e.target.closest?.("input,select,button")) return;
     if (!kbLocked && passthrough.has(e.code)) return;
     e.preventDefault();
     if (!e.repeat) send({ t: "k", a: event === "keydown" ? "d" : "u", c: e.code });
@@ -688,6 +689,29 @@ bar.addEventListener("pointerdown", release);
 bar.addEventListener("click", (e) => {
   if (e.target.tagName === "BUTTON") e.target.blur();
 });
+const imageDialog = $("imageDialog");
+$("images").onclick = () => {
+  release();
+  if (document.pointerLockElement) document.exitPointerLock();
+  imageDialog.showModal();
+};
+$("closeImages").onclick = () => imageDialog.close();
+imageDialog.addEventListener("close", () => {
+  $("images").blur();
+  bar.classList.remove("show");
+});
+// The remote Mac puts the screenshot on its own clipboard. Only send the
+// requested shortcut, never an Enter key or an automatic follow-up paste.
+function macShortcut(...codes) {
+  if (!active?.pong || active.waiting || performance.now() - active.last > 1100) return;
+  imageDialog.close();
+  release();
+  for (const c of codes) send({ t: "k", a: "d", c });
+  release();
+}
+$("captureArea").onclick = () => macShortcut("ControlLeft", "ShiftLeft", "MetaLeft", "Digit4");
+$("captureScreen").onclick = () => macShortcut("ControlLeft", "ShiftLeft", "MetaLeft", "Digit3");
+$("pasteRemote").onclick = () => macShortcut("MetaLeft", "KeyV");
 $("ctrlaltdel").addEventListener("click", () => {
   for (const c of ["ControlLeft", "AltLeft", "Delete"]) send({ t: "k", a: "d", c });
   const owner = active;

@@ -83,6 +83,31 @@ step. Fast flicks send at most one step every 50 ms without queuing extra
 steps. Changing direction or pausing for over 200 ms clears partial movement.
 Horizontal swipes and trackpad pinch gestures send no wheel steps.
 
+### Pasting images
+
+Open **Images** on the viewer toolbar. For a screenshot of the remote Mac,
+choose **Select area** and drag on the remote desktop, or choose **Copy full
+screen**. The viewer sends the macOS screenshot-to-clipboard shortcut. Focus
+the destination on that Mac and press ⌘V or use **Paste remote clipboard**.
+The keyboard shortcuts depend on the remote Mac's settings.
+
+To send an existing local image, both browsers need permitted access to the
+same private HTTPS site. Keep the receiver on the private network.
+
+1. On the destination computer, open `/receive` on the KVM site in a browser.
+   This page displays a one-time code and needs no KVM sign-in.
+2. In the connected viewer, open **Images** and paste, drop or choose the image.
+   Check the preview, enter the code from the destination and click **Send image**.
+3. On the destination, check the preview and click **Copy image**. Focus the
+   desired chat box and paste. The viewer never presses Enter for you.
+
+Codes and received previews each expire after two minutes. Only an authenticated
+active viewer can send. The receiver has no control privileges. The server relays
+one PNG in memory per code. Input and converted PNG are each limited to 12 MiB,
+20 megapixels and 8192 pixels per side. The receiver needs an image-capable
+browser clipboard. Closing the preview does not erase the system clipboard or
+its history. HDMI and keyboard/mouse alone cannot transfer a local image.
+
 ## Hardware
 
 - A Raspberry Pi 4 (or similar Linux SBC).

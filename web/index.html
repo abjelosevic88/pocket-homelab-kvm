@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=9" />
+    <link rel="stylesheet" href="style.css?v=10" />
   </head>
   <body>
     <div id="stage">
@@ -63,13 +63,48 @@
         <option value="rel">Mouse: relative</option>
         <option value="off">Mouse: off</option>
       </select>
+      <button id="images" aria-haspopup="dialog" title="Screenshots and image paste">Images</button>
       <button id="ctrlaltdel" title="Send Ctrl+Alt+Del">C-A-D</button>
       <button id="full" title="Fullscreen">⛶</button>
       <button id="disconnect">Disconnect</button>
       <button id="logout">Sign out</button>
     </div>
 
+    <dialog id="imageDialog" aria-labelledby="imageTitle">
+      <div class="imageRow">
+        <h2 id="imageTitle">Paste an image</h2>
+        <button id="closeImages" aria-label="Close">✕</button>
+      </div>
+      <section>
+        <h3>From this computer</h3>
+        <p>Open <strong id="receiverAddress"></strong> in a browser on the remote Mac. Only use a connection approved for image transfers.</p>
+        <div id="dropImage" tabindex="0" role="group" aria-label="Paste or drop an image here">
+          <canvas id="preview" hidden></canvas>
+          <span>Paste with ⌘V or Ctrl+V, drop an image or</span>
+          <button id="chooseImage">Choose file</button>
+          <input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" hidden />
+        </div>
+        <div class="imageRow">
+          <input id="imageCode" placeholder="One-time code" aria-label="Code shown on the remote Mac" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" />
+          <button id="sendImage" class="primary" disabled>Send image</button>
+        </div>
+        <p id="imageNote" role="status">Enter the code shown on that Mac. Nothing is sent until you click Send image.</p>
+      </section>
+      <section>
+        <h3>Screenshot on the remote Mac</h3>
+        <p>Copy the whole screen or drag to select an area. Then click the chat box and press ⌘V.</p>
+        <div class="imageRow">
+          <button id="captureArea">Select area</button>
+          <button id="captureScreen">Copy full screen</button>
+        </div>
+      </section>
+      <section>
+        <button id="pasteRemote">Paste remote clipboard ⌘V</button>
+        <p>Focus the chat box on the remote Mac before pasting.</p>
+      </section>
+    </dialog>
     <script src="pointer.js?v=9"></script>
-    <script src="app.js?v=12"></script>
+    <script src="app.js?v=13"></script>
+    <script src="images.js?v=1"></script>
   </body>
 </html>

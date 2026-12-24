@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Receive an image · Pocket KVM</title>
+    <link rel="stylesheet" href="style.css?v=10" />
+  </head>
+  <body class="receive">
+    <main class="imageCard">
+      <h2>Receive an image</h2>
+      <p id="status" role="status">Getting a one-time code…</p>
+      <strong id="code"></strong>
+      <canvas id="received" hidden></canvas>
+      <div class="imageRow">
+        <button id="copy" class="primary" hidden>Copy image</button>
+        <button id="another">New code</button>
+      </div>
+      <p>This tab only receives images. Close it to clear the preview.</p>
+    </main>
+    <script src="receive.js?v=1"></script>
+  </body>
+</html>
