@@ -355,3 +355,11 @@ body {
 #incoming {
   white-space: pre-wrap;
 }
+
+#imagePaired[hidden] {
+  display: none;
+}
+#imagePaired strong {
+  color: #91ddb9;
+  font-size: 14px;
+}

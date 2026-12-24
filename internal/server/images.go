@@ -3,11 +3,9 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"image/png"
 	"io"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -16,59 +14,12 @@ import (
 const imageLimit = 12 << 20
 const receiveLifetime = 2 * time.Minute
 
-// The receiving tab can only receive a single image addressed to its code.
-// It never gets a KVM session, screen access, input access or a list of peers.
-type imageSlot struct {
-	ctx  context.Context
-	conn *websocket.Conn
-	used bool
-	done chan struct{}
-}
-
-type imageRelay struct {
-	mu    sync.Mutex
-	slots map[string]*imageSlot
-}
-
-func (relay *imageRelay) receive(w http.ResponseWriter, r *http.Request) {
-	c, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		return
-	}
-	defer c.CloseNow()
-	ctx, cancel := context.WithTimeout(r.Context(), receiveLifetime)
-	defer cancel()
-	c.SetReadLimit(128)
-	slot := &imageSlot{ctx: c.CloseRead(ctx), conn: c, done: make(chan struct{})}
-	code := rand.Text()[:12]
-	relay.mu.Lock()
-	if relay.slots == nil {
-		relay.slots = make(map[string]*imageSlot)
-	}
-	if len(relay.slots) >= 8 || relay.slots[code] != nil {
-		relay.mu.Unlock()
-		return
-	}
-	relay.slots[code] = slot
-	relay.mu.Unlock()
-	defer func() {
-		relay.mu.Lock()
-		delete(relay.slots, code)
-		relay.mu.Unlock()
-	}()
-	if c.Write(slot.ctx, websocket.MessageText, []byte(code)) != nil {
-		return
-	}
-	select {
-	case <-slot.ctx.Done():
-	case <-slot.done:
-	}
-}
+const imageQueueLimit = 5
 
 func (s *srv) sendImage(w http.ResponseWriter, r *http.Request) {
 	// Keep codes and image contents out of URLs and access logs.
 	id := r.Header.Get("X-KVM-Viewer")
-	code := r.Header.Get("X-KVM-Code")
+	key := r.Header.Get("X-KVM-Pair")
 	s.mu.Lock()
 	v := s.owner
 	allowed := v != nil && v.id == id && v.input && v.ctx.Err() == nil
@@ -81,16 +32,27 @@ func (s *srv) sendImage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected PNG", http.StatusUnsupportedMediaType)
 		return
 	}
-	s.images.mu.Lock()
-	slot := s.images.slots[code]
-	if slot == nil || slot.used || slot.ctx.Err() != nil {
-		s.images.mu.Unlock()
-		http.Error(w, "code unavailable", http.StatusGone)
+	// Only the paired input socket gets the upload key. Never reuse the display code.
+	relay := &s.clipboard
+	relay.mu.Lock()
+	link := relay.current
+	if link == nil || key == "" || link.imageKey != key || link.ctx.Err() != nil {
+		relay.mu.Unlock()
+		http.Error(w, "pairing unavailable", http.StatusGone)
 		return
 	}
-	slot.used = true
-	s.images.mu.Unlock()
-	defer close(slot.done)
+	if link.uploading || link.queued >= imageQueueLimit {
+		relay.mu.Unlock()
+		http.Error(w, "receiver busy", http.StatusConflict)
+		return
+	}
+	link.uploading = true
+	relay.mu.Unlock()
+	defer func() {
+		relay.mu.Lock()
+		link.uploading = false
+		relay.mu.Unlock()
+	}()
 	// Bound both memory and how long an incomplete upload can occupy a slot.
 	rc := http.NewResponseController(w)
 	if err := rc.SetReadDeadline(time.Now().Add(30 * time.Second)); err == nil {
@@ -106,11 +68,20 @@ func (s *srv) sendImage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid image dimensions", http.StatusBadRequest)
 		return
 	}
-	ctx, cancel := context.WithTimeout(slot.ctx, 20*time.Second)
+	relay.mu.Lock()
+	if relay.current != link || link.ctx.Err() != nil || v.ctx.Err() != nil || r.Context().Err() != nil {
+		relay.mu.Unlock()
+		http.Error(w, "receiver disconnected", http.StatusGone)
+		return
+	}
+	link.queued++
+	relay.mu.Unlock()
+	ctx, cancel := context.WithTimeout(link.ctx, 20*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(v.ctx, cancel)
 	defer stop()
-	if v.ctx.Err() != nil || r.Context().Err() != nil || slot.conn.Write(ctx, websocket.MessageBinary, data) != nil {
+	if link.src.Write(ctx, websocket.MessageBinary, data) != nil {
+		link.cancel()
 		http.Error(w, "receiver disconnected", http.StatusGone)
 		return
 	}

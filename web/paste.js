@@ -127,7 +127,9 @@ document.addEventListener("paste", (e) => {
   release();
   const data = e.clipboardData;
   if (data.files.length) {
-    pasteNotice("Use Images for local images, or ⌥⌘V for the remote clipboard.");
+    const image = Array.from(data.files).find((f) => f.type.startsWith("image/"));
+    if (image) localImages.preview(image);
+    else pasteNotice("Paste a PNG, JPEG, WebP or plain text.");
     return;
   }
   const text = data.getData("text/plain").replace(/\r\n?/g, "\n").replace(/\t/g, "    ");

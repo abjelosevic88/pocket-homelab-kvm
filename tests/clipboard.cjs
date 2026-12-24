@@ -9,12 +9,11 @@ module.exports = async (b, p, url, messages) => {
   try {
     await r.goto(url + "/receive");
     await r.waitForSelector("#code:not(:empty)");
-    await r.click("#switchMode");
     await r.waitForFunction(() => document.querySelector("#status").textContent.includes("Clipboard"));
     const code = await r.textContent("#code");
     assert.match(code, /^[A-Z2-7]{4} [A-Z2-7]{4} [A-Z2-7]{4}$/);
     assert.equal((await ctx.request.get(url + "/api/config")).status(), 401);
-    await r.fill("#outgoing", "before pairing");
+    assert(await r.isHidden("#outgoing"));
     assert(await r.isDisabled("#sendText"));
     await p.bringToFront();
     await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -27,6 +26,7 @@ module.exports = async (b, p, url, messages) => {
     await p.fill("#clipCode", code.toLowerCase());
     await p.click("#pairButton");
     await p.waitForFunction(() => document.querySelector("#clipboard").classList.contains("on"));
+    await r.waitForSelector("#outgoing");
     messages.length = 0;
     const sample =
       'line 1\nŽivjeli! 👋 Привет\n{"t":"k","a":"d","c":"Enter"} <script>throw Error()</script>\n';

@@ -25,7 +25,7 @@ func TestClipboardPairing(t *testing.T) {
 		t.Helper()
 		opt := &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {server.URL}}}
 		if path == "/ws/receive" {
-			opt.Subprotocols = []string{textProtocol}
+			opt.Subprotocols = []string{clipProtocol}
 		}
 		if auth {
 			const expiry = "4102444800"
@@ -74,7 +74,7 @@ func TestClipboardPairing(t *testing.T) {
 		return c, expect(c, "clipCode")
 	}
 	early, _ := offer()
-	if err := early.Write(ctx, websocket.MessageText, []byte("unpaired")); err != nil {
+	if err := writeClipboard(ctx, early, "clipText", "unpaired"); err != nil {
 		t.Fatal(err)
 	}
 	closed(early)
@@ -88,14 +88,14 @@ func TestClipboardPairing(t *testing.T) {
 	pair(code, "clipPaired")
 	expect(sender, "clipPaired")
 	const text = "{\"t\":\"paste\",\"text\":\"a\"}\nŽ🙂"
-	if err := sender.Write(ctx, websocket.MessageText, []byte(text)); err != nil {
+	if err := writeClipboard(ctx, sender, "clipText", text); err != nil {
 		t.Fatal(err)
 	}
 	if got := expect(viewer, "clipText"); got != text {
 		t.Fatal("text changed in transit")
 	}
 	expect(sender, "clipSent")
-	_ = sender.Write(ctx, websocket.MessageText, []byte(strings.Repeat("x", textLimit+1)))
+	_ = writeClipboard(ctx, sender, "clipText", strings.Repeat("x", textLimit+1))
 	closed(sender)
 	expect(viewer, "clipClosed")
 	pair(code, "clipInvalid")

@@ -4,30 +4,33 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Clipboard · Pocket KVM</title>
-    <link rel="stylesheet" href="style.css?v=12" />
+    <link rel="stylesheet" href="style.css?v=13" />
   </head>
   <body class="receive">
     <main class="imageCard">
       <div class="imageRow">
-        <h2 id="heading">Receive an image</h2>
-        <button id="switchMode">Send text</button>
-      </div>
-      <p id="status" role="status">Getting a one-time code…</p>
-      <strong id="code"></strong>
-      <canvas id="received" hidden></canvas>
-      <section id="textPanel" hidden>
-        <label for="outgoing">Text to send to the paired viewer</label>
-        <textarea id="outgoing" rows="5" autocomplete="off" spellcheck="false" autocapitalize="off"
-          placeholder="Paste with ⌥⌘V through KVM, or ⌘V on this Mac."></textarea>
-        <p id="size" role="status"></p>
-      </section>
-      <div class="imageRow">
-        <button id="copy" class="primary" hidden>Copy image</button>
-        <button id="sendText" class="primary" disabled hidden>Send to viewer</button>
+        <h2>Shared clipboard</h2>
         <button id="another">New code</button>
       </div>
-      <p id="privacy">This tab only receives images. Close it to clear the preview.</p>
+      <p id="status" role="status">Getting a pairing code…</p>
+      <strong id="code"></strong>
+      <section id="imagePanel" hidden>
+        <p id="count"></p>
+        <canvas id="received" hidden></canvas>
+        <div class="imageRow">
+          <button id="copy" class="primary" hidden>Copy image</button>
+          <button id="discard">Discard</button>
+        </div>
+      </section>
+      <section id="textPanel" hidden>
+        <label for="outgoing">Text to send to the viewer</label>
+        <textarea id="outgoing" rows="4" autocomplete="off" spellcheck="false" autocapitalize="off"
+          placeholder="Paste with ⌥⌘V through KVM, or ⌘V on this Mac."></textarea>
+        <p id="size" role="status"></p>
+        <button id="sendText" class="primary" disabled>Send to viewer</button>
+      </section>
+      <p>Pair once for images and text for up to 15 minutes. Only share content you’re allowed to transfer. Nothing reads your clipboard automatically.</p>
     </main>
-    <script src="receive.js?v=3"></script>
+    <script src="receive.js?v=4"></script>
   </body>
 </html>

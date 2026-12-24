@@ -9,7 +9,8 @@ const remoteText = (() => {
   const hint = "Paired. Close this panel and use ⌥⌘V in the remote text box, then choose Send to viewer.";
   const token = () => code.value.replace(/[\s-]/g, "").toUpperCase();
   let paired = false,
-    pending = false,
+    pending,
+    imageKey = "",
     expiry,
     revision = 0;
   function render() {
@@ -28,7 +29,9 @@ const remoteText = (() => {
     render();
   }
   function disconnect() {
-    paired = pending = false;
+    paired = false;
+    imageKey = "";
+    finishPair(false);
     code.value = "";
     discard();
     dialog.close();
@@ -40,20 +43,39 @@ const remoteText = (() => {
     render();
     if (!paired) code.focus();
   }
+  function finishPair(ok) {
+    pending?.(ok);
+    pending = null;
+    window.dispatchEvent(new Event("pairchange"));
+  }
+  function pair(token) {
+    if (pending || paired || !pasteReady()) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      pending = resolve;
+      render();
+      send({ t: "clipPair", text: token });
+    });
+  }
   function message(m) {
-    pending = false;
     if (m.t === "clipInvalid") {
-      status.textContent = "Code unavailable. Check the text code or get a new one.";
+      status.textContent = "Code unavailable. Check the pairing code or get a new one.";
+      finishPair(false);
     } else if (m.t === "clipPaired") {
       paired = true;
+      imageKey = m.text;
+      finishPair(true);
       code.value = "";
       status.textContent = hint;
-      dialog.close();
-      pasteNotice("Paired. Paste with ⌥⌘V in the remote text box.");
+      if (dialog.open) {
+        dialog.close();
+        pasteNotice("Paired for images and text. Use ⌥⌘V in the remote text box.");
+      }
     } else if (m.t === "clipClosed") {
       paired = false;
+      imageKey = "";
+      finishPair(false);
       discard();
-      status.textContent = "Unpaired. Get a new text code to reconnect.";
+      status.textContent = "Unpaired. Get a new code to reconnect.";
     } else if (m.t === "clipText" && paired) {
       discard();
       incoming.value = m.text;
@@ -87,11 +109,9 @@ const remoteText = (() => {
       return;
     }
     status.textContent = "Pairing…";
-    pending = true;
-    render();
-    send({ t: "clipPair", text: token() });
+    pair(token());
   };
-  $("unpairText").onclick = () => {
+  $("unpairImages").onclick = $("unpairText").onclick = () => {
     if (!pasteReady()) {
       status.textContent = "Disconnect the viewer to end this pairing.";
       return;
@@ -111,5 +131,5 @@ const remoteText = (() => {
   $("seeText").onclick = button.onclick = open;
   $("clearText").onclick = $("dismissText").onclick = discard;
   $("copyText").onclick = $("quickCopy").onclick = copy;
-  return { message, disconnect };
+  return { message, disconnect, pair, get imageKey() { return imageKey; } };
 })();

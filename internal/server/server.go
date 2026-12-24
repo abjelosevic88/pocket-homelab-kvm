@@ -37,7 +37,6 @@ type viewer struct {
 
 type srv struct {
 	Deps
-	images    imageRelay
 	clipboard clipboardRelay
 	mu        sync.Mutex
 	owner     *viewer
@@ -61,13 +60,7 @@ func New(d Deps) http.Handler {
 	}))
 	mux.HandleFunc("GET /ws/video", s.guard(s.video))
 	mux.HandleFunc("GET /ws/input", s.guard(s.input))
-	mux.HandleFunc("GET /ws/receive", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Sec-WebSocket-Protocol") == textProtocol {
-			s.clipboard.offer(w, r)
-			return
-		}
-		s.images.receive(w, r)
-	})
+	mux.HandleFunc("GET /ws/receive", s.clipboard.offer)
 	mux.HandleFunc("POST /api/image", s.guard(s.sendImage))
 	mux.HandleFunc("GET /receive", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, d.Static, "receive.html")

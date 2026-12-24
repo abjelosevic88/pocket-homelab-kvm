@@ -105,14 +105,15 @@ With the remote desktop focused, **⌘C** copies on the remote Mac. Use
 **⌥⌘V** to paste there. To bring selected text to your local clipboard,
 use a receiver page the remote Mac is permitted to access over HTTPS.
 
-1. Open `/receive` on the remote Mac and choose **Send text**.
+1. Open `/receive` on the remote Mac. Skip pairing if you already paired for images.
 2. In the viewer, open **Clipboard**, enter the code and click **Pair**.
 3. Copy the desired text on the remote Mac. In the receiver text box, use
    **⌥⌘V** through the viewer or **⌘V** directly on the remote Mac.
 4. Review the text and choose **Send to viewer**. In the viewer, choose
    **Copy to this Mac** and paste into your local app with **⌘V**.
 
-A one-time code expires after two minutes. Pairing requires an authenticated
+A one-time code expires after two minutes. Images and text share one pairing.
+Pairing requires an authenticated
 active viewer and lasts up to 15 minutes. Closing the tab, disconnecting
 the viewer or choosing **Unpair** ends the pairing. Each transfer is limited
 to 64 KiB of UTF-8 plain text. The viewer holds only the latest preview and
@@ -129,18 +130,23 @@ the destination on that Mac and press ⌥⌘V or use **Paste remote clipboard**.
 The keyboard shortcuts depend on the remote Mac's settings.
 
 To send an existing local image, both browsers need permitted access to the
-same private HTTPS site. Keep the receiver on the private network.
+same KVM service over HTTPS. Keep the receiver on the private network.
 
 1. On the destination computer, open `/receive` on the KVM site in a browser.
    This page displays a one-time code and needs no KVM sign-in.
-2. In the connected viewer, open **Images** and paste, drop or choose the image.
-   Check the preview, enter the code from the destination and click **Send image**.
+2. Paste an image with **⌘V** in the connected viewer or open **Images** to
+   drop or choose a file. Check the preview and click **Send image**. Enter
+   the code before the first send unless you paired for text already.
 3. On the destination, check the preview and click **Copy image**. Focus the
    desired chat box and press ⌥⌘V in the viewer.
 
-Codes and received previews each expire after two minutes. Only an authenticated
-active viewer can send. The receiver has no control privileges. The server relays
-one PNG in memory per code. Input and converted PNG are each limited to 12 MiB,
+Keep the receiver tab open. You can close and reopen **Images** and send more
+pictures without another code. The receiver queues up to five images in order.
+Copy and paste each one before copying the next, or discard it. When the queue
+fills, the viewer keeps the unsent preview for retry while the panel is open.
+Each queued image expires after two minutes. Only an authenticated active
+viewer can send. The receiver has no control privileges. Images are relayed
+in memory. Input and converted PNG are each limited to 12 MiB,
 20 megapixels and 8192 pixels per side. The receiver needs an image-capable
 browser clipboard. Closing the preview does not erase the system clipboard or
 its history. HDMI and keyboard/mouse alone cannot transfer a local image.

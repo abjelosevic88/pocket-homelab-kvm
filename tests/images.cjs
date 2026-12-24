@@ -55,6 +55,50 @@ module.exports = async (browser, p, url, messages) => {
     await p.bringToFront();
     assert.equal(messages.filter((m) => m.t === "k").length, 0);
     await p.click("#closeImages");
+    // A paste on the desktop opens a preview. Pairing survives closing the panel.
+    await p.waitForFunction(() => document.activeElement === document.body);
+    await p.keyboard.press("Control+v");
+    await p.waitForSelector("#imageDialog[open]");
+    await p.waitForFunction(() => !document.querySelector("#sendImage").disabled);
+    assert(await p.isHidden("#imageCode"));
+    assert(await p.isVisible("#imagePaired"));
+    await p.click("#sendImage");
+    await r.waitForSelector("#copy:not([hidden])");
+    await p.waitForFunction(() => document.querySelector("#imageNote").textContent.startsWith("Sent."));
+    const make = async (width) => {
+      const png = await p.evaluate(async (width) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = 16;
+        return canvas.toDataURL().split(",")[1];
+      }, width);
+      await p.setInputFiles("#imageFile", { name: "demo.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+      await p.waitForFunction(() => !document.querySelector("#sendImage").disabled);
+      await p.click("#sendImage");
+      await p.waitForFunction(() => /^(Sent|Queue)/.test(document.querySelector("#imageNote").textContent));
+    };
+    for (let width = 20; width <= 24; width++) await make(width);
+    assert.match(await p.textContent("#imageNote"), /^Queue full/);
+    await r.waitForFunction(() => document.querySelector("#count").textContent.startsWith("5 of 5"));
+    assert.equal(await r.locator("#received").evaluate((c) => c.width), Math.round((200 * 3492) / 2366));
+    await r.click("#discard");
+    await r.waitForFunction(() => document.querySelector("#received").width === 20);
+    await p.click("#sendImage");
+    await p.waitForFunction(() => document.querySelector("#imageNote").textContent.startsWith("Sent."));
+    for (let width = 20; width <= 24; width++) {
+      await r.waitForFunction((w) => document.querySelector("#received").width === w, width);
+      await r.click("#discard");
+    }
+    await r.fill("#outgoing", "paired for both");
+    await r.click("#sendText");
+    await p.waitForFunction(() => document.querySelector("#incoming").value === "paired for both");
+    await p.click("#closeImages");
+    await p.click("#dismissText");
+    await open();
+    await p.click("#unpairImages");
+    await p.waitForSelector("#imageCode");
+    await p.click("#closeImages");
+    console.log("One pairing across images and text, queue limit, retry, FIFO and unpair passed");
     for (const [id, keys] of [
       ["captureArea", ["ControlLeft", "ShiftLeft", "MetaLeft", "Digit4"]],
       ["captureScreen", ["ControlLeft", "ShiftLeft", "MetaLeft", "Digit3"]],

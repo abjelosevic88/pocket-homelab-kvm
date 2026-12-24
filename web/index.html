@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=12" />
+    <link rel="stylesheet" href="style.css?v=13" />
   </head>
   <body>
     <div id="stage">
@@ -84,7 +84,7 @@
       </div>
       <p>Use ⌘C to copy on the remote Mac and ⌥⌘V to paste there. Use ⌘V for your local text.</p>
       <section id="clipSetup">
-        <p>To bring text here, open the image receiver page on the remote Mac and choose <strong>Send text</strong>.</p>
+        <p>To bring text here, open the receiver page on the remote Mac. Pair once for both images and text.</p>
         <form id="pairText" class="imageRow">
           <input id="clipCode" placeholder="Text pairing code" aria-label="Text pairing code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" />
           <button id="pairButton" class="primary" disabled>Pair</button>
@@ -118,7 +118,11 @@
       </div>
       <section>
         <h3>From this computer</h3>
-        <p>Open <strong id="receiverAddress"></strong> in a browser on the remote Mac. Only use a connection approved for image transfers.</p>
+        <p id="imageSetup">Open the receiver page on the remote Mac (<strong id="receiverAddress"></strong> or your private receiver address). Pair once for images and text.</p>
+        <div id="imagePaired" class="imageRow" hidden>
+          <strong>Paired for images and text</strong>
+          <button id="unpairImages">Unpair</button>
+        </div>
         <div id="dropImage" tabindex="0" role="group" aria-label="Paste or drop an image here">
           <canvas id="preview" hidden></canvas>
           <span>Paste with ⌘V or Ctrl+V, drop an image or</span>
@@ -126,10 +130,10 @@
           <input type="file" id="imageFile" accept="image/png,image/jpeg,image/webp" hidden />
         </div>
         <div class="imageRow">
-          <input id="imageCode" placeholder="One-time code" aria-label="Code shown on the remote Mac" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" />
+          <input id="imageCode" placeholder="Pairing code" aria-label="Code shown on the remote Mac" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" />
           <button id="sendImage" class="primary" disabled>Send image</button>
         </div>
-        <p id="imageNote" role="status">Enter the code shown on that Mac. Nothing is sent until you click Send image.</p>
+        <p id="imageNote" role="status">Enter the code once, then send several images.</p>
       </section>
       <section>
         <h3>Screenshot on the remote Mac</h3>
@@ -146,8 +150,8 @@
     </dialog>
     <script src="pointer.js?v=9"></script>
     <script src="app.js?v=15"></script>
-    <script src="paste.js?v=2"></script>
-    <script src="images.js?v=2"></script>
-    <script src="clipboard.js?v=1"></script>
+    <script src="paste.js?v=3"></script>
+    <script src="images.js?v=3"></script>
+    <script src="clipboard.js?v=2"></script>
   </body>
 </html>

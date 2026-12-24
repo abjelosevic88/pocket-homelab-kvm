@@ -1,5 +1,5 @@
 "use strict";
-(() => {
+const localImages = (() => {
   const pick = $("imageFile"),
     code = $("imageCode");
   const preview = $("preview"),
@@ -13,7 +13,11 @@
   $("receiverAddress").textContent = location.host + "/receive";
   const token = () => code.value.replace(/[\s-]/g, "").toUpperCase();
   function update() {
-    submit.disabled = !!request || !image || !/^[A-Z2-7]{12}$/.test(token());
+    const paired = !!remoteText.imageKey;
+    code.hidden = $("imageSetup").hidden = paired;
+    $("imagePaired").hidden = !paired;
+    if (paired) code.value = "";
+    submit.disabled = !!request || !image || (!paired && !/^[A-Z2-7]{12}$/.test(token()));
     for (const el of [code, $("chooseImage"), $("captureArea"), $("captureScreen"), $("pasteRemote")])
       el.disabled = !!request;
   }
@@ -25,11 +29,16 @@
     preview.width = preview.height = 0;
     update();
   }
+  window.addEventListener("pairchange", () => {
+    update();
+    if (!request) note.textContent = remoteText.imageKey ? "Ready for multiple images." : hint;
+  });
   imageDialog.addEventListener("close", () => {
+    if (imageDialog.open) return;
     request?.abort();
     request = null;
     code.value = "";
-    note.textContent = hint;
+    note.textContent = remoteText.imageKey ? "Paste the next image. No code needed." : hint;
     clear();
   });
   async function load(file) {
@@ -63,7 +72,7 @@
       if (!png || png.size > maxBytes)
         return (note.textContent = "The PNG exceeds 12 MiB. Try a smaller selection.");
       image = png;
-      note.textContent = width + " × " + height + " · Ready to send. Check the code on the remote Mac.";
+      note.textContent = width + " × " + height + " · Ready to send.";
       update();
     } catch {
       if (id === generation) note.textContent = "Could not read this image.";
@@ -91,23 +100,34 @@
     update();
     note.textContent = "Sending image…";
     try {
+      if (!remoteText.imageKey) {
+        note.textContent = "Pairing…";
+        const ok = await remoteText.pair(token());
+        if (request !== task) return;
+        if (!ok) {
+          note.textContent = "Pairing failed. Check the code and live connection.";
+          return;
+        }
+      }
       const res = await fetch("/api/image", {
         method: "POST",
         body: image,
         signal: task.signal,
-        headers: { "Content-Type": "image/png", "X-KVM-Code": token(), "X-KVM-Viewer": viewer },
+        headers: { "Content-Type": "image/png", "X-KVM-Pair": remoteText.imageKey, "X-KVM-Viewer": viewer },
       });
       if (request !== task) return;
       code.value = "";
       if (res.ok) {
         clear();
         note.textContent =
-          "Sent. Close this panel, click Copy image on the remote Mac, then paste in chat with ⌥⌘V.";
+          "Sent. Paste another image here, or use Copy image on the remote Mac and ⌥⌘V in chat.";
       } else {
         note.textContent =
-          res.status === 410
-            ? "Check the code or get a new one on the remote Mac."
-            : "Transfer failed. Check the connection and request a new code.";
+          res.status === 409
+            ? "Queue full. Copy or discard an image on the remote Mac, then retry."
+            : res.status === 410
+              ? "Pairing ended. Check the receiver and get a new code."
+              : "Transfer failed. Check the connection and image size.";
       }
     } catch {
       if (request === task)
@@ -118,5 +138,11 @@
         update();
       }
     }
+  };
+  return {
+    preview(file) {
+      $("images").click();
+      load(file);
+    },
   };
 })();
