@@ -122,6 +122,7 @@ async function run() {
     console.log("Trackpad distance, flick limit, wheel direction and release passed");
     await require("./images.cjs")(b, p, url, messages);
     await require("./paste.cjs")(p, url, messages, keyboard);
+    await require("./clipboard.cjs")(b, p, url, messages);
     // Feed the detector controlled images in Chromium. It must never create
     // any control messages, even when the active desktop geometry changes.
     messages.length = 0;

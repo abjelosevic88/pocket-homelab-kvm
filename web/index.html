@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=11" />
+    <link rel="stylesheet" href="style.css?v=12" />
   </head>
   <body>
     <div id="stage">
@@ -63,6 +63,7 @@
         <option value="rel">Mouse: relative</option>
         <option value="off">Mouse: off</option>
       </select>
+      <button id="clipboard" aria-haspopup="dialog" title="Copy text from the remote Mac">Clipboard</button>
       <button id="images" aria-haspopup="dialog" title="Screenshots and image paste">Images</button>
       <button id="ctrlaltdel" title="Send Ctrl+Alt+Del">C-A-D</button>
       <button id="full" title="Fullscreen">⛶</button>
@@ -70,6 +71,35 @@
       <button id="logout">Sign out</button>
     </div>
 
+    <div id="textAlert" class="imageCard" hidden>
+      <strong>Text received</strong>
+      <button id="seeText">Review</button>
+      <button id="quickCopy" class="primary">Copy to this Mac</button>
+      <button id="dismissText" aria-label="Discard text">✕</button>
+    </div>
+    <dialog id="clipboardDialog" class="imageCard" aria-labelledby="clipHeading">
+      <div class="imageRow">
+        <h2 id="clipHeading">Remote clipboard</h2>
+        <button id="closeClipboard" aria-label="Close">✕</button>
+      </div>
+      <p>Use ⌘C to copy on the remote Mac and ⌥⌘V to paste there. Use ⌘V for your local text.</p>
+      <section id="clipSetup">
+        <p>To bring text here, open the image receiver page on the remote Mac and choose <strong>Send text</strong>.</p>
+        <form id="pairText" class="imageRow">
+          <input id="clipCode" placeholder="Text pairing code" aria-label="Text pairing code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" />
+          <button id="pairButton" class="primary" disabled>Pair</button>
+        </form>
+      </section>
+      <section id="clipPreview" hidden>
+        <textarea id="incoming" aria-label="Received text" readonly rows="6" spellcheck="false"></textarea>
+        <div class="imageRow">
+          <button id="clearText">Discard</button>
+          <button id="copyText" class="primary">Copy to this Mac</button>
+        </div>
+      </section>
+      <p id="clipStatus" role="status"></p>
+      <button id="unpairText" hidden>Unpair</button>
+    </dialog>
     <output id="pasteStatus" role="status" hidden></output>
     <dialog id="pasteDialog" class="imageCard" aria-labelledby="pasteHeading">
       <h2 id="pasteHeading">Paste text</h2>
@@ -115,8 +145,9 @@
       </section>
     </dialog>
     <script src="pointer.js?v=9"></script>
-    <script src="app.js?v=14"></script>
-    <script src="paste.js?v=1"></script>
+    <script src="app.js?v=15"></script>
+    <script src="paste.js?v=2"></script>
     <script src="images.js?v=2"></script>
+    <script src="clipboard.js?v=1"></script>
   </body>
 </html>

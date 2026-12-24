@@ -163,6 +163,7 @@ function dispose() {
   const a = active;
   if (!a) return;
   if ($("imageDialog").open) $("imageDialog").close();
+  remoteText.disconnect();
   release();
   active = null;
   sizeDesktop();
@@ -286,6 +287,7 @@ function painted(a) {
   input.onclose = () => recover(a, "Input lost");
   input.onmessage = (e) => {
     const m = JSON.parse(e.data);
+    if (a === active && m.t?.startsWith("clip")) remoteText.message(m);
     if (m.t === "pasted" && a === active) pasted(m);
     if (m.t === "ping") {
       a.pong = performance.now();
@@ -584,10 +586,14 @@ window.addEventListener("online", () => {
 const passthrough = new Set(["F5", "F11", "F12"]);
 for (const event of ["keydown", "keyup"]) {
   window.addEventListener(event, (e) => {
-    if (!active?.pong || $("imageDialog").open || $("pasteDialog").open || e.target.closest?.("input,select,button,textarea")) return;
+    if (!active?.pong || document.querySelector("dialog[open]") || e.target.closest?.("input,select,button,textarea")) return;
     if (pasteKey(e)) return;
     if (!kbLocked && passthrough.has(e.code)) return;
     e.preventDefault();
+    if (e.code === "KeyC" && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey) {
+      if (event === "keydown" && !e.repeat) macShortcut("MetaLeft", "KeyC");
+      return;
+    }
     if (!e.repeat) send({ t: "k", a: event === "keydown" ? "d" : "u", c: e.code });
   });
 }

@@ -37,12 +37,13 @@ type viewer struct {
 
 type srv struct {
 	Deps
-	images   imageRelay
-	mu       sync.Mutex
-	owner    *viewer
-	latestID string
-	capture  sync.Mutex
-	controls sync.Mutex
+	images    imageRelay
+	clipboard clipboardRelay
+	mu        sync.Mutex
+	owner     *viewer
+	latestID  string
+	capture   sync.Mutex
+	controls  sync.Mutex
 }
 
 func New(d Deps) http.Handler {
@@ -60,7 +61,13 @@ func New(d Deps) http.Handler {
 	}))
 	mux.HandleFunc("GET /ws/video", s.guard(s.video))
 	mux.HandleFunc("GET /ws/input", s.guard(s.input))
-	mux.HandleFunc("GET /ws/receive", s.images.receive)
+	mux.HandleFunc("GET /ws/receive", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Sec-WebSocket-Protocol") == textProtocol {
+			s.clipboard.offer(w, r)
+			return
+		}
+		s.images.receive(w, r)
+	})
 	mux.HandleFunc("POST /api/image", s.guard(s.sendImage))
 	mux.HandleFunc("GET /receive", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, d.Static, "receive.html")
@@ -237,6 +244,7 @@ func (s *srv) input(w http.ResponseWriter, r *http.Request) {
 	c.SetReadLimit(1024)
 	s.controls.Lock()
 	defer s.controls.Unlock()
+	defer s.clipboard.stop(c)
 	if v.ctx.Err() != nil {
 		return
 	}
@@ -267,6 +275,11 @@ func (s *srv) input(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch m.T {
+		case "clipPair":
+			err = s.clipboard.pair(v.ctx, c, m.Text)
+		case "clipStop":
+			s.clipboard.stop(c)
+			err = writeClipboard(v.ctx, c, "clipClosed", "")
 		case "ping":
 			ctx, stop := context.WithTimeout(v.ctx, 2*time.Second)
 			err = c.Write(ctx, websocket.MessageText, data)

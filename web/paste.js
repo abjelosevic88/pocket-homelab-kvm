@@ -118,8 +118,7 @@ document.addEventListener("paste", (e) => {
   if (
     !e.isTrusted ||
     !active?.pong ||
-    imageDialog.open ||
-    pasteDialog.open ||
+    document.querySelector("dialog[open]") ||
     e.target.closest?.("input,textarea,button,select,[contenteditable]")
   )
     return;

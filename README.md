@@ -99,6 +99,27 @@ submit text on Shift+Enter. Press **Esc** to stop a long paste. Losing focus,
 disconnecting or clicking the remote screen also stops further chunks.
 Up to 12 characters already on the way can still arrive.
 
+### Copy text from the remote Mac
+
+With the remote desktop focused, **⌘C** copies on the remote Mac. Use
+**⌥⌘V** to paste there. To bring selected text to your local clipboard,
+use a receiver page the remote Mac is permitted to access over HTTPS.
+
+1. Open `/receive` on the remote Mac and choose **Send text**.
+2. In the viewer, open **Clipboard**, enter the code and click **Pair**.
+3. Copy the desired text on the remote Mac. In the receiver text box, use
+   **⌥⌘V** through the viewer or **⌘V** directly on the remote Mac.
+4. Review the text and choose **Send to viewer**. In the viewer, choose
+   **Copy to this Mac** and paste into your local app with **⌘V**.
+
+A one-time code expires after two minutes. Pairing requires an authenticated
+active viewer and lasts up to 15 minutes. Closing the tab, disconnecting
+the viewer or choosing **Unpair** ends the pairing. Each transfer is limited
+to 64 KiB of UTF-8 plain text. The viewer holds only the latest preview and
+clears it after two minutes. Only share text you are allowed to transfer.
+Neither page monitors the system clipboard. Copying to the local clipboard
+may also add the text to your clipboard history.
+
 ### Pasting images
 
 Open **Images** on the viewer toolbar. For a screenshot of the remote Mac,
