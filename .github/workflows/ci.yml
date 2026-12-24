@@ -20,4 +20,17 @@ jobs:
       - name: build (host)
         run: go build ./...
       - name: build (Pi arm64)
-        run: GOOS=linux GOARCH=arm64 go build -o /dev/null .
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null .
+      - name: Test ownership, authorization and frame boundaries
+        run: go test -race ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test real playback, fallback and reconnection with synthetic input
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          npm install --prefix "$RUNNER_TEMP/kvm-test" --no-save playwright@1.63.0
+          "$RUNNER_TEMP/kvm-test/node_modules/.bin/playwright" install --with-deps chromium
+          go build -o pocket-kvm .
+          NODE_PATH="$RUNNER_TEMP/kvm-test/node_modules" node tests/browser.cjs

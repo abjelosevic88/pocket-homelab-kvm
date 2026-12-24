@@ -19,13 +19,31 @@ it, no agent runs on it, and it needs no network of its own.
 
 One Go binary, the web UI embedded, installable as a PWA on your phone.
 
-## Why WebRTC
+## Playback
 
-- **H.264, hardware-encoded.** The Pi 4's encoder (`h264_v4l2m2m`) produces a smooth,
-  low-latency stream that holds up over a LAN or a tailnet — far lighter than MJPEG.
-- **One connection.** Video down, input up, no polling.
-- **Installable.** Add it to your home screen; fullscreen captures almost every
-  keyboard shortcut via the Keyboard Lock API (needs HTTPS — see below).
+Start with **Auto video** and **Auto quality**. WebRTC sends H.264 directly to the
+browser when ICE succeeds. If negotiation or presentation fails, the browser tries
+fragmented MP4 over the same HTTPS endpoint. Both paths use a separate WebSocket
+for controls. The server only opens the capture device while streaming or taking a
+snapshot. Opening a new viewer replaces the old controller.
+
+| Quality | Default size | Frames/s | Target rate |
+|---|---|---:|---:|
+| Detail | 1920×1080 | 30 | 5 Mb/s |
+| Balanced | 1280×720 | 30 | 2.5 Mb/s |
+| Remote | 1280×720 | 24 | 1.5 Mb/s |
+| Saver | 960×540 | 15 | 0.85 Mb/s |
+
+Auto starts at Balanced. Persistent loss, low displayed frame rate, delayed input
+or repeated buffer jumps reduce quality. A sustained healthy connection can raise it.
+A quality change restarts the encoder briefly. WebRTC uses constrained baseline level
+3.1 up to 720p30. Detail always uses WebSocket video. The optional hardware
+encoder also uses WebSocket video and needs board-specific testing.
+
+Move the pointer near the top edge to see transport, rendered fps, video bitrate
+and input round-trip time. Video timing shows a browser estimate when available,
+or the local MP4 buffer depth. Neither measures the full click-to-screen delay.
+Fullscreen keyboard capture depends on browser support and permission.
 
 ## Hardware
 
@@ -50,67 +68,84 @@ A relative mouse is optional, for pointer-lock mode. There are several good guid
 building a composite HID gadget on the Pi (the PiKVM and `usb_gadget` configfs docs
 are a solid reference); any gadget matching the descriptors above will work.
 
-## Dependencies
-
-- Go 1.26+ (to build).
-- `ffmpeg` on the target, with an H.264 encoder (`h264_v4l2m2m` on the Pi, or
-  `libx264`).
-
 ## Build and run
+
+Build with Go 1.26.5 or later. Install FFmpeg with libx264 on the capture host.
+Grant the service user access to the camera and HID devices.
 
 ```sh
 go build -o pocket-kvm .
-# cross-build for the Pi:
-GOOS=linux GOARCH=arm64 go build -o pocket-kvm .
-
-./pocket-kvm
-# -> Pocket KVM on http://localhost:8080/?key=<generated>
+# Alternatively cross-build for a 64-bit Raspberry Pi
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o pocket-kvm .
 ```
 
-It binds to loopback by default and prints a URL with a random access key. Open that
-URL; the key is remembered in a cookie.
-
-### Options
-
-| Flag | Env | Default | Meaning |
-|---|---|---|---|
-| `-addr` | `KVM_ADDR` | `127.0.0.1:8080` | Listen address. Use a tailnet address to expose it on your tailnet. |
-| `-key` | `KVM_KEY` | random | Access key appended as `?key=…`. |
-| `-video` | `KVM_VIDEO` | `/dev/video0` | V4L2 capture device. |
-| `-width` / `-height` / `-fps` | `KVM_WIDTH` … | `1920` / `1080` / `30` | Capture geometry. |
-| `-bitrate` | `KVM_BITRATE` | `6M` | H.264 bitrate. |
-| `-input-format` | `KVM_INPUT_FORMAT` | (auto) | V4L2 pixel format, e.g. `uyvy422`, `mjpeg`. |
-| `-encoder` | `KVM_ENCODER` | `h264_v4l2m2m` | ffmpeg H.264 encoder (`libx264` as a fallback). |
-| `-ffmpeg` | `KVM_FFMPEG` | `ffmpeg` | ffmpeg binary. |
-| `-hid-keyboard` | `KVM_HID_KEYBOARD` | `/dev/hidg0` | Keyboard gadget (empty to disable). |
-| `-hid-mouse` | `KVM_HID_MOUSE` | `/dev/hidg1` | Absolute pointer gadget (empty to disable). |
-| `-hid-mouse-rel` | `KVM_HID_MOUSE_REL` | — | Relative mouse gadget (optional). |
-| `-stun` | `KVM_STUN` | — | STUN server; not needed on a LAN/tailnet. |
-
-## Over Tailscale
-
-Keep `-addr` on loopback or a tailnet address — never expose it to the open internet.
-To get HTTPS (which the Keyboard Lock API and installed-PWA fullscreen want), put it
-behind `tailscale serve`:
+On the capture host, create a key once under the service account.
 
 ```sh
-tailscale serve --bg 8080
+umask 077
+mkdir -p ~/.config/pocket-kvm
+test -e ~/.config/pocket-kvm/key || openssl rand -hex 32 > ~/.config/pocket-kvm/key
+./pocket-kvm
 ```
 
-Then open the `https://<machine>.<tailnet>.ts.net/` URL. Keyboard Lock, which captures
-Cmd/Ctrl-Tab, Esc, the function keys and so on, only works over HTTPS and while the
-page is fullscreen.
+Open http://127.0.0.1:8080 using a local browser or SSH tunnel and paste the
+key in the password field. The server issues a signed, HttpOnly session cookie
+valid for 30 days. Sign out to clear the local cookie. Rotate the key and restart
+the service to invalidate sessions on all devices. Keep secrets out of URLs.
 
-## Security
+## HTTPS and Tailscale
 
-- Loopback by default; you choose when to expose it.
-- Every request needs the access key (checked in constant time); the key is stripped
-  from the URL into a cookie on first load.
-- Non-GET requests are same-origin only.
+The service accepts local HTTP only by default. For a separate HTTPS reverse proxy,
+set the listener and the trusted upstream peer under the service account.
+Use your proxy's IP and the browser-facing hostname in place of these examples.
 
-This is a homelab tool. Anyone who can reach it and has the key controls the target's
-keyboard and mouse — treat the key like a password and keep the service on your
-tailnet.
+```sh
+export KVM_ADDR="<capture-host-tailnet-ip>:8080"
+export KVM_PROXY="<proxy-tailnet-ip> kvm.example.org"
+./pocket-kvm
+```
+
+The proxy setting can also be stored as one line in
+`~/.config/pocket-kvm/proxy`. It pins the connecting peer IP, Host and
+`X-Forwarded-Proto: https`. Keep Host and Origin intact, overwrite forwarded
+protocol headers and forward WebSocket upgrades. Use an encrypted private
+connection between the proxy and the capture host.
+
+Restrict access with tailnet grants. Allow the proxy TCP 8080 to the KVM,
+trusted viewers TCP 443 to the proxy and optionally UDP 51000–51019 to the
+KVM for WebRTC. No public port forwarding or external ICE service is needed.
+When the proxy shares port 443 with other apps, keep application login enabled.
+Check direct versus relayed connectivity separately for the proxy and the KVM.
+
+## Settings
+
+Run `./pocket-kvm -help` for flags. The environment variables below set defaults.
+
+| Variable | Default |
+|---|---|
+| KVM_ADDR | 127.0.0.1:8080 |
+| KVM_KEY_FILE | $XDG_CONFIG_HOME/pocket-kvm/key or ~/.config/pocket-kvm/key |
+| KVM_KEY | Overrides the private file when set. Use a random key of at least 32 characters. |
+| KVM_PROXY | Optional trusted IP and hostname separated by a space |
+| KVM_VIDEO / KVM_INPUT_FORMAT | /dev/video0 / uyvy422 |
+| KVM_WIDTH / KVM_HEIGHT / KVM_FPS / KVM_BITRATE | Balanced profile, 1280 / 720 / 30 / 2500k |
+| KVM_FFMPEG / KVM_ENCODER | ffmpeg / libx264 |
+| KVM_HID_KEYBOARD / KVM_HID_MOUSE | /dev/hidg0 / /dev/hidg1 |
+| KVM_HID_MOUSE_REL | Disabled by default |
+
+## Tests
+
+```sh
+go test -race ./...
+go vet ./...
+go build -o pocket-kvm .
+# With Python 3, FFmpeg, Playwright and its Chromium installed
+node tests/browser.cjs
+```
+
+The browser test starts a loopback instance with synthetic video and HID disabled.
+It verifies playback beyond a buffer trim, recovery from a stalled stream, viewer
+takeover, WebRTC fallback, motion coalescing, adaptive quality and sign-out.
 
 ## License
 

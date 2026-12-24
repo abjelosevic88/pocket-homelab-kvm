@@ -1,78 +1,98 @@
-// Package video runs ffmpeg to turn a V4L2 capture device into a low-latency
-// H.264 Annex-B stream (for WebRTC) and to grab single JPEG snapshots.
+// Package video manages one low-delay FFmpeg encoder per active viewer.
 package video
 
 import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"strconv"
 )
 
-// Config describes the capture and encode settings.
 type Config struct {
-	FFmpeg      string // ffmpeg binary, e.g. "ffmpeg"
-	Device      string // /dev/video0
-	Width       int
-	Height      int
-	FPS         int
-	Bitrate     string // e.g. "6M"
-	InputFormat string // uyvy422 | mjpeg | yuyv422 | "" (let ffmpeg decide)
-	Encoder     string // h264_v4l2m2m (Pi hardware) | libx264 | h264_omx
+	FFmpeg, Device                string
+	Width, Height, FPS            int
+	Bitrate, InputFormat, Encoder string
 }
 
-// H264 starts ffmpeg producing an H.264 Annex-B elementary stream on the
-// returned reader. Cancel ctx to stop it.
-func (c Config) H264(ctx context.Context) (io.ReadCloser, *exec.Cmd, error) {
+// Profile selects only server-defined settings. Balanced honors the configured defaults.
+func (c Config) Profile(name string) (Config, bool) {
+	switch name {
+	case "", "balanced":
+	case "detail":
+		c.Width, c.Height, c.FPS, c.Bitrate = 1920, 1080, 30, "5000k"
+	case "remote":
+		c.Width, c.Height, c.FPS, c.Bitrate = 1280, 720, 24, "1500k"
+	case "low":
+		c.Width, c.Height, c.FPS, c.Bitrate = 960, 540, 15, "850k"
+	default:
+		return c, false
+	}
+	return c, true
+}
+
+// The WebRTC sender advertises constrained baseline level 3.1.
+func (c Config) CanRTC() bool {
+	return c.Encoder == "libx264" && c.Width <= 1280 && c.Height <= 720 && c.FPS <= 30
+}
+
+func (c Config) args(rtc bool) []string {
+	fps := strconv.Itoa(c.FPS)
 	args := []string{"-nostdin", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay"}
 	if c.InputFormat != "" {
 		args = append(args, "-input_format", c.InputFormat)
 	}
-	args = append(args,
-		"-f", "v4l2",
-		"-video_size", fmt.Sprintf("%dx%d", c.Width, c.Height),
-		"-framerate", fmt.Sprintf("%d", c.FPS),
-		"-i", c.Device,
-	)
-	// Encoder-specific low-latency options.
-	switch c.Encoder {
-	case "libx264":
-		args = append(args,
-			"-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-			"-pix_fmt", "yuv420p", "-profile:v", "baseline",
-			"-b:v", c.Bitrate, "-g", fmt.Sprintf("%d", c.FPS), "-bf", "0",
-		)
-	default: // h264_v4l2m2m (Raspberry Pi hardware encoder) and the like
-		args = append(args,
-			"-c:v", c.Encoder,
-			"-b:v", c.Bitrate, "-g", fmt.Sprintf("%d", c.FPS),
-			"-pix_fmt", "yuv420p",
-		)
+	// Drop excess HDMI frames before scaling. Copy out of V4L2 DMA memory once:
+	// on the Pi 4, repeated scaler reads directly from that memory miss real time.
+	args = append(args, "-f", "v4l2", "-framerate", fps, "-i", c.Device,
+		"-vf", fmt.Sprintf("fps=%s,copy,scale=%d:%d:flags=fast_bilinear", fps, c.Width, c.Height), "-an", "-pix_fmt", "yuv420p")
+	if c.Encoder == "h264_v4l2m2m" {
+		args = append(args, "-c:v", c.Encoder, "-b:v", c.Bitrate)
+	} else {
+		level := "3.1"
+		if c.Height > 720 || c.Width > 1280 || c.FPS > 30 {
+			level = "4.2"
+		}
+		args = append(args, "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-profile:v", "baseline", "-level:v", level,
+			"-b:v", c.Bitrate, "-maxrate", c.Bitrate, "-bufsize", c.Bitrate)
 	}
-	args = append(args, "-f", "h264", "-")
-
-	cmd := exec.CommandContext(ctx, c.FFmpeg, args...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, nil, err
+	args = append(args, "-g", fps, "-bf", "0", "-flush_packets", "1")
+	if rtc {
+		// AUDs delimit complete access units, including multi-slice pictures.
+		return append(args, "-x264-params", "aud=1:repeat-headers=1", "-f", "h264", "pipe:1")
 	}
-	cmd.Stderr = nil
-	if err := cmd.Start(); err != nil {
-		return nil, nil, err
-	}
-	return stdout, cmd, nil
+	return append(args, "-f", "mp4", "-movflags", "+empty_moov+default_base_moof+frag_every_frame", "pipe:1")
 }
 
-// Snapshot grabs one JPEG frame (used for the PWA poster/icon and a fallback
-// still). It returns the encoded bytes.
+// Run owns the child through Wait, including when the consumer stops mid-write.
+func (c Config) Run(ctx context.Context, rtc bool, consume func(io.Reader) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, c.FFmpeg, c.args(rtc)...)
+	cmd.Stderr = os.Stderr
+	stream, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	err = consume(stream)
+	cancel()
+	stream.Close()
+	waitErr := cmd.Wait()
+	if err != nil {
+		return err
+	}
+	return waitErr
+}
+
 func (c Config) Snapshot(ctx context.Context) ([]byte, error) {
 	args := []string{"-nostdin", "-loglevel", "error"}
 	if c.InputFormat != "" {
 		args = append(args, "-input_format", c.InputFormat)
 	}
-	args = append(args,
-		"-f", "v4l2", "-video_size", fmt.Sprintf("%dx%d", c.Width, c.Height),
-		"-i", c.Device, "-frames:v", "1", "-f", "mjpeg", "-",
-	)
+	args = append(args, "-f", "v4l2", "-i", c.Device, "-vf", "select=gte(n\\,5)", "-frames:v", "1", "-f", "mjpeg", "pipe:1")
 	return exec.CommandContext(ctx, c.FFmpeg, args...).Output()
 }

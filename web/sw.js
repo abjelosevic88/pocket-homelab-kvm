@@ -1,20 +1,25 @@
-// Minimal service worker: cache the app shell so Pocket KVM is installable and
-// opens instantly. Live video/input never touch the cache (different origins of
-// freshness): only static assets are cached, everything else goes to network.
-const CACHE = "pocket-kvm-v1";
-const SHELL = ["./", "index.html", "app.js", "style.css", "manifest.webmanifest", "icons/icon.svg"];
-
-self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
-});
-self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
-});
-self.addEventListener("fetch", (e) => {
-  const url = new URL(e.request.url);
-  // Only cache-first for shell assets; never for API, WS, snapshots.
-  if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/") || url.pathname.startsWith("/snapshot")) {
-    return; // default network handling
-  }
-  e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
-});
+// Replace older cache-first shells. A disconnected KVM cannot operate offline.
+self.addEventListener("install", (e) => e.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", (e) =>
+  e.waitUntil(
+    (async () => {
+      let migrated = false;
+      for (const key of await caches.keys()) {
+        if (key.startsWith("pocket-kvm-")) {
+          await caches.delete(key);
+          migrated = true;
+        }
+      }
+      await self.clients.claim();
+      // Only a legacy cache can strand a previously installed player on the old protocol.
+      if (migrated) {
+        const windows = await self.clients.matchAll({ type: "window" });
+        for (const client of windows) {
+          const url = new URL(client.url);
+          if (url.pathname === "/" || url.pathname === "/index.html")
+            await client.navigate(url.origin + "/");
+        }
+      }
+    })(),
+  ),
+);

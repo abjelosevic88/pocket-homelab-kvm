@@ -1,35 +1,68 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0b0f14">
-<title>Pocket KVM</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css">
-</head>
-<body>
-<div id="stage">
-  <video id="screen" autoplay playsinline muted></video>
-  <div id="idle" class="overlay"><button id="connect" class="big">Connect</button></div>
-</div>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="theme-color" content="#0b0f14" />
+    <title>Pocket KVM</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icons/icon-192.png" />
+    <link rel="stylesheet" href="style.css?v=6" />
+  </head>
+  <body>
+    <div id="stage">
+      <video id="screen" autoplay playsinline muted></video>
+      <div id="idle" class="overlay">
+        <form id="login" class="panel">
+          <strong>Pocket KVM</strong>
+          <input
+            id="key"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Access key"
+            aria-label="Access key"
+            hidden
+          />
+          <span id="message" role="status">Checking session…</span>
+          <button id="connect" class="big" disabled>Connect</button>
+          <button id="idleLogout" class="secondary" type="button" hidden>Sign out</button>
+        </form>
+      </div>
+    </div>
 
-<div id="bar">
-  <span id="dot" class="dot" title="connection"></span>
-  <span id="status">idle</span>
-  <span class="spacer"></span>
-  <button id="kbd" title="Capture keyboard shortcuts (fullscreen)">⌨ keys</button>
-  <select id="mousemode" title="Mouse mode">
-    <option value="abs">Mouse: absolute</option>
-    <option value="rel">Mouse: relative</option>
-    <option value="off">Mouse: off</option>
-  </select>
-  <button id="ctrlaltdel" title="Send Ctrl+Alt+Del">C-A-D</button>
-  <button id="full" title="Fullscreen">⛶</button>
-</div>
+    <div id="bar">
+      <span id="dot" class="dot" title="connection"></span>
+      <span id="status">idle</span>
+      <span id="stats" title="Rendered frames, received video bitrate and input round-trip time"></span>
+      <span class="spacer"></span>
+      <select id="quality" aria-label="Quality">
+        <option value="auto">Auto quality</option>
+        <option value="detail">1080p · Detail</option>
+        <option value="balanced">Balanced</option>
+        <option value="remote">720p · Remote</option>
+        <option value="low">540p · Saver</option>
+      </select>
+      <select id="transport" aria-label="Transport">
+        <option value="auto">Auto video</option>
+        <option value="rtc">WebRTC</option>
+        <option value="mp4">WebSocket</option>
+      </select>
+      <button id="kbd" title="Capture keyboard shortcuts (fullscreen)">⌨ keys</button>
+      <select id="mousemode" title="Mouse mode">
+        <option value="abs">Mouse: absolute</option>
+        <option value="rel">Mouse: relative</option>
+        <option value="off">Mouse: off</option>
+      </select>
+      <button id="ctrlaltdel" title="Send Ctrl+Alt+Del">C-A-D</button>
+      <button id="full" title="Fullscreen">⛶</button>
+      <button id="disconnect">Disconnect</button>
+      <button id="logout">Sign out</button>
+    </div>
 
-<script src="app.js"></script>
-</body>
+    <script src="app.js?v=6"></script>
+  </body>
 </html>

@@ -1,125 +1,190 @@
-// Package server exposes the KVM over HTTP: the embedded web UI, the WebRTC
-// offer/answer endpoint, a keyboard/mouse input WebSocket, and a JPEG snapshot.
-//
-// Access is gated by a shared key: open the UI once with ?key=... and the key is
-// stored in a cookie. Bind to loopback (default) and reach it over an SSH tunnel
-// or Tailscale; or bind to the tailnet address directly.
+// Package server coordinates exclusive capture and the authenticated control channel.
 package server
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
+	"errors"
+	"io"
 	"io/fs"
+	"log"
+	"net"
 	"net/http"
-	"strings"
+	"regexp"
+	"sync"
 	"time"
-
-	"github.com/coder/websocket"
-	pion "github.com/pion/webrtc/v4"
 
 	"github.com/abjelosevic88/pocket-homelab-kvm/internal/hid"
 	"github.com/abjelosevic88/pocket-homelab-kvm/internal/video"
-	kvmrtc "github.com/abjelosevic88/pocket-homelab-kvm/internal/webrtc"
+	"github.com/coder/websocket"
 )
 
-// Deps are the pieces the server drives.
 type Deps struct {
-	Key        string
-	Static     fs.FS
-	Hub        *kvmrtc.Hub
-	Keyboard   *hid.Keyboard
-	Mouse      *hid.Mouse
-	Video      video.Config
-	ICEServers []ICEServer
+	Key, ProxyIP, Host string
+	Static             fs.FS
+	Video              video.Config
+	Keyboard           *hid.Keyboard
+	Mouse              *hid.Mouse
 }
 
-// ICEServer is a STUN/TURN server for WebRTC.
-type ICEServer struct {
-	URLs []string `json:"urls"`
+type viewer struct {
+	id     string
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+	input  bool
 }
 
-// ICEServers builds an ICE server list from a comma-separated list of URLs.
-func ICEServers(urls string) []ICEServer {
-	var out []ICEServer
-	for _, u := range strings.Split(urls, ",") {
-		if u = strings.TrimSpace(u); u != "" {
-			out = append(out, ICEServer{URLs: []string{u}})
-		}
-	}
-	return out
+type srv struct {
+	Deps
+	mu       sync.Mutex
+	owner    *viewer
+	capture  sync.Mutex
+	controls sync.Mutex
 }
 
-// New builds the HTTP handler.
 func New(d Deps) http.Handler {
+	s := &srv{Deps: d}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	mux.Handle("/api/offer", d.guard(http.HandlerFunc(d.offer)))
-	mux.Handle("/ws/input", d.guard(http.HandlerFunc(d.input)))
-	mux.Handle("/snapshot.jpg", d.guard(http.HandlerFunc(d.snapshot)))
-	mux.Handle("/", d.guard(http.FileServer(http.FS(d.Static))))
-	return mux
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") })
+	mux.HandleFunc("/api/session", s.session)
+	mux.HandleFunc("GET /api/config", s.guard(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"relative": s.Mouse.HasRel(), "rtc": s.Video.CanRTC(), "fps": s.Video.FPS})
+	}))
+	mux.HandleFunc("GET /ws/video", s.guard(s.video))
+	mux.HandleFunc("GET /ws/input", s.guard(s.input))
+	mux.HandleFunc("GET /snapshot.jpg", s.guard(s.snapshot))
+	mux.Handle("/", http.FileServer(http.FS(d.Static)))
+	return s.protect(mux)
 }
 
-// guard enforces the shared key (via ?key= or the kvm_key cookie) and, for state-
-// changing requests, same-origin. A valid ?key= is stored in a cookie.
-func (d Deps) guard(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if k := r.URL.Query().Get("key"); k != "" && eq(k, d.Key) {
-			http.SetCookie(w, &http.Cookie{Name: "kvm_key", Value: k, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 30 * 24 * 3600})
-			// strip the key from the URL so it is not kept in history/logs
-			if r.Method == http.MethodGet && r.Header.Get("Upgrade") == "" {
-				http.Redirect(w, r, r.URL.Path, http.StatusFound)
-				return
-			}
+var validID = regexp.MustCompile("^[a-zA-Z0-9_-]{16,64}$")
+
+// Retire only this viewer. Each successor waits for the previous encoder to exit.
+func (s *srv) claim(ctx context.Context, id string, retry bool) (*viewer, func(), bool) {
+	s.mu.Lock()
+	prev := s.owner
+	if prev != nil && retry && prev.id != id {
+		s.mu.Unlock()
+		return nil, nil, false
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	v := &viewer{id: id, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	s.owner = v
+	if prev != nil {
+		prev.cancel()
+	}
+	s.mu.Unlock()
+	if prev != nil {
+		<-prev.done
+	}
+	return v, func() {
+		cancel()
+		s.mu.Lock()
+		if s.owner == v {
+			s.owner = nil
 		}
-		c, _ := r.Cookie("kvm_key")
-		ok := c != nil && eq(c.Value, d.Key)
-		if !ok && !(r.URL.Query().Get("key") != "" && eq(r.URL.Query().Get("key"), d.Key)) {
-			http.Error(w, "forbidden: append ?key=...", http.StatusForbidden)
+		close(v.done)
+		s.mu.Unlock()
+	}, true
+}
+
+func (s *srv) video(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	cfg, ok := s.Video.Profile(q.Get("quality"))
+	if !ok || !validID.MatchString(q.Get("id")) {
+		http.Error(w, "invalid stream options", 400)
+		return
+	}
+	c, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	v, finish, ok := s.claim(r.Context(), q.Get("id"), q.Get("retry") == "1")
+	if !ok {
+		c.Close(4001, "another viewer connected")
+		return
+	}
+	finish = sync.OnceFunc(finish)
+	defer finish()
+	ctx, cancel := context.WithCancel(v.ctx)
+	defer cancel()
+	if ctx.Err() != nil {
+		return
+	}
+	rtc := q.Get("transport") == "rtc"
+	var offer []byte
+	if rtc {
+		if !cfg.CanRTC() {
+			c.Close(4002, "use MP4")
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if o := r.Header.Get("Origin"); o != "" && !sameOrigin(o, r.Host) {
-				http.Error(w, "bad origin", http.StatusForbidden)
-				return
+		c.SetReadLimit(128 * 1024)
+		deadline, stop := context.WithTimeout(ctx, 5*time.Second)
+		_, offer, err = c.Read(deadline)
+		stop()
+		if err != nil {
+			return
+		}
+	}
+	// Keep reading disconnects even if FFmpeg is blocked waiting on HDMI.
+	go func() { _, _, _ = c.Read(r.Context()); cancel() }()
+	s.capture.Lock()
+	if ctx.Err() == nil {
+		if rtc {
+			local := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+			err = serveRTC(ctx, c, cfg, offer, local.IP)
+		} else {
+			err = cfg.Run(ctx, false, func(stream io.Reader) error { return sendMP4(ctx, c, stream) })
+		}
+	}
+	s.capture.Unlock()
+	if v.ctx.Err() != nil {
+		// Never hold the capture lease during a WebSocket close handshake.
+		finish()
+		c.Close(4001, "viewer replaced")
+	} else if ctx.Err() == nil {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			log.Printf("stream stopped: %v", err)
+		}
+		c.Close(4002, "stream stopped")
+	}
+}
+
+func sendMP4(ctx context.Context, c *websocket.Conn, stream io.Reader) error {
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := stream.Read(buf)
+		if n > 0 {
+			wc, stop := context.WithTimeout(ctx, 1200*time.Millisecond)
+			werr := c.Write(wc, websocket.MessageBinary, buf[:n])
+			stop()
+			if werr != nil {
+				return werr
 			}
 		}
-		next.ServeHTTP(w, r)
-	})
+		if err != nil {
+			return err
+		}
+	}
 }
 
-// offer takes a browser SDP offer and returns the SDP answer.
-func (d Deps) offer(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		SDP  string `json:"sdp"`
-		Type string `json:"type"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
-		http.Error(w, "bad offer", http.StatusBadRequest)
+func (s *srv) snapshot(w http.ResponseWriter, r *http.Request) {
+	if !s.capture.TryLock() {
+		http.Error(w, "capture busy", 409)
 		return
 	}
-	offer := pion.SessionDescription{Type: pion.SDPTypeOffer, SDP: body.SDP}
-	ans, err := d.Hub.Answer(offer, d.pionICE())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"type": "answer", "sdp": ans.SDP})
-}
-
-// snapshot returns one JPEG frame.
-func (d Deps) snapshot(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer s.capture.Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
-	b, err := d.Video.Snapshot(ctx)
+	b, err := s.Video.Snapshot(ctx)
 	if err != nil {
-		http.Error(w, "no frame", http.StatusServiceUnavailable)
+		http.Error(w, "no frame", 503)
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "no-store")
 	w.Write(b)
 }
 
@@ -136,21 +201,48 @@ type inMsg struct {
 	W  int     `json:"w,omitempty"`  // wheel step
 }
 
-// input is the keyboard/mouse WebSocket.
-func (d Deps) input(w http.ResponseWriter, r *http.Request) {
-	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{r.Host}})
+func (s *srv) input(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	v := s.owner
+	if v == nil || v.id != r.URL.Query().Get("id") || v.input {
+		s.mu.Unlock()
+		http.Error(w, "inactive viewer", 409)
+		return
+	}
+	v.input = true
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); v.input = false; s.mu.Unlock() }()
+	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
 	}
 	defer c.CloseNow()
-	if d.Keyboard != nil {
-		defer d.Keyboard.Release() // never leave keys held on the target
+	c.SetReadLimit(1024)
+	s.controls.Lock()
+	defer s.controls.Unlock()
+	if v.ctx.Err() != nil {
+		return
 	}
-
-	ctx := r.Context()
-	for {
+	var abs, rel *inMsg
+	release := func() {
+		if s.Keyboard != nil {
+			s.Keyboard.Release()
+		}
+		if abs != nil {
+			s.Mouse.Absolute(abs.X, abs.Y, 0, 0)
+			abs = nil
+		}
+		if rel != nil {
+			s.Mouse.Relative(0, 0, 0, 0)
+			rel = nil
+		}
+	}
+	defer release()
+	for v.ctx.Err() == nil {
+		ctx, stop := context.WithTimeout(v.ctx, 12*time.Second)
 		_, data, err := c.Read(ctx)
-		if err != nil {
+		stop()
+		if err != nil || v.ctx.Err() != nil {
 			return
 		}
 		var m inMsg
@@ -158,48 +250,44 @@ func (d Deps) input(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch m.T {
+		case "ping":
+			ctx, stop := context.WithTimeout(v.ctx, 2*time.Second)
+			err = c.Write(ctx, websocket.MessageText, data)
+			stop()
 		case "k":
-			if d.Keyboard == nil {
-				continue
-			}
-			if m.A == "d" {
-				d.Keyboard.Down(m.C)
-			} else {
-				d.Keyboard.Up(m.C)
+			if s.Keyboard != nil {
+				if m.A == "d" {
+					err = s.Keyboard.Down(m.C)
+				} else {
+					err = s.Keyboard.Up(m.C)
+				}
 			}
 		case "kr":
-			if d.Keyboard != nil {
-				d.Keyboard.Release()
-			}
+			release()
 		case "ma":
-			if d.Mouse != nil {
-				d.Mouse.Absolute(m.X, m.Y, m.B, m.W)
+			if s.Mouse.HasAbs() {
+				err = s.Mouse.Absolute(m.X, m.Y, m.B, m.W)
+				if m.B != 0 {
+					abs = &m
+				} else {
+					abs = nil
+				}
 			}
 		case "mr":
-			if d.Mouse != nil {
-				d.Mouse.Relative(m.Dx, m.Dy, m.B, m.W)
+			if s.Mouse.HasRel() {
+				err = s.Mouse.Relative(m.Dx, m.Dy, m.B, m.W)
+				if m.B != 0 {
+					rel = &m
+				} else {
+					rel = nil
+				}
 			}
 		}
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				log.Printf("control channel: %v", err)
+			}
+			return
+		}
 	}
-}
-
-func eq(a, b string) bool {
-	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
-}
-
-// pionICE converts the configured STUN/TURN servers to pion's type.
-func (d Deps) pionICE() []pion.ICEServer {
-	out := make([]pion.ICEServer, 0, len(d.ICEServers))
-	for _, s := range d.ICEServers {
-		out = append(out, pion.ICEServer{URLs: s.URLs})
-	}
-	return out
-}
-
-// sameOrigin reports whether an Origin header's host matches the request host.
-func sameOrigin(origin, host string) bool {
-	if i := strings.Index(origin, "://"); i >= 0 {
-		origin = origin[i+3:]
-	}
-	return origin == host
 }
