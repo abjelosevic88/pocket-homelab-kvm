@@ -34,8 +34,12 @@ snapshot. Opening a new viewer replaces the old controller.
 | Remote | 1280×720 | 24 | 1.5 Mb/s |
 | Saver | 960×540 | 15 | 0.85 Mb/s |
 
-Auto starts at Balanced. Persistent loss, low displayed frame rate, delayed input
+Auto starts at 1080p on landscape displays larger than 720p in physical pixels
+when the Pi hardware encoder and browser support Full HD WebRTC. Otherwise it
+starts at Balanced. Persistent loss, low displayed frame rate, delayed input
 or repeated buffer jumps reduce quality. A sustained healthy connection can raise it.
+The browser remembers your quality selection across reloads. Select **Auto quality**
+to resume adaptation after choosing a fixed profile.
 A quality change restarts the encoder briefly. Detail uses WebRTC when the
 browser confirms H.264 constrained baseline level 4.0 decoding at 1080p30.
 Lower profiles use level 3.1. Select **1080p · Detail** and **Auto video** to

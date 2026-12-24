@@ -17,9 +17,12 @@ let viewer,
 let motion, motionFrame, barTimer;
 
 const view = $("view");
+const quality = $("quality");
 let preferredView;
 try {
   preferredView = localStorage.getItem("kvm.view");
+  const saved = localStorage.getItem("kvm.quality");
+  if (profiles.includes(saved)) quality.value = saved;
 } catch {}
 
 function sizeDesktop() {
@@ -121,17 +124,35 @@ $("idleLogout").onclick = $("logout").onclick = async () => {
     $("message").textContent = "Could not clear session. Close this browser and retry.";
   }
 };
+// Size the stream for the pixels being painted, including Retina displays.
+// On a capable Pi this also avoids an extra software downscale and encode.
+function preferDetail() {
+  return (
+    cfg.detailHardware &&
+    cfg.hdRTC &&
+    !fallback &&
+    $("transport").value !== "mp4" &&
+    innerWidth >= innerHeight &&
+    (innerWidth * devicePixelRatio > 1280 || innerHeight * devicePixelRatio > 720)
+  );
+}
+
 function restart() {
   clearTimeout(retryTimer);
   failures = 0;
   fallback = false;
-  level = $("quality").value === "auto" ? 2 : profiles.indexOf($("quality").value);
+  level = quality.value === "auto" ? (preferDetail() ? 3 : 2) : profiles.indexOf(quality.value);
   upgradeAfter = lastChange = performance.now();
   start(false);
 }
 for (const id of ["quality", "transport"])
   $(id).onchange = (e) => {
     e.target.blur();
+    if (id === "quality") {
+      try {
+        localStorage.setItem("kvm.quality", quality.value);
+      } catch {}
+    }
     restart();
   };
 
@@ -166,7 +187,11 @@ function recover(a, reason) {
   if (a !== active) return;
   dispose();
   const switchToWS = a.rtc && $("transport").value === "auto";
-  if (switchToWS) fallback = true;
+  if (switchToWS) {
+    fallback = true;
+    // Auto should not force the software encoder to handle Full HD.
+    if (quality.value === "auto" && level === 3) level = 2;
+  }
   if (!switchToWS && ++failures > 6) return idle("Video unavailable. Check HDMI and reconnect.", true);
   setStatus(switchToWS ? "Trying WebSocket…" : reason + " · retrying");
   retryTimer = setTimeout(
@@ -485,7 +510,7 @@ async function monitor(a) {
     .join(" · ");
   if (now - a.started < 5000) return;
   failures = 0;
-  if ($("quality").value !== "auto") return;
+  if (quality.value !== "auto") return;
   const expected = [15, 24, cfg.fps, 30][level];
   const poor = loss > 0.035 || a.rtt > 220 || fps < expected * 0.72 || a.jumps >= 2;
   a.jumps = 0;
@@ -499,7 +524,7 @@ async function monitor(a) {
     level < 3 &&
     a.good >= 45 &&
     now > upgradeAfter &&
-    (level < 2 || (a.rtt < 35 && (!a.rtc || cfg.hdRTC)))
+    (level < 2 || preferDetail() || (!cfg.detailHardware && a.rtt < 35 && (!a.rtc || cfg.hdRTC)))
   ) {
     level++;
   } else return;

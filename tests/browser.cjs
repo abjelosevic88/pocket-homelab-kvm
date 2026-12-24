@@ -261,7 +261,32 @@ async function run() {
         document.querySelector("video").currentTime > 1,
     );
     console.log("Stall recovered");
+    // Emulate the capability flag from a Pi while CI encodes synthetic frames.
+    await context.route("**/api/config", async (route) => {
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      const config = await response.json();
+      await route.fulfill({ response, json: { ...config, detailHardware: true } });
+    });
+    await p.setViewportSize({ width: 1732, height: 1087 });
+    await p.reload();
+    assert.equal(await p.inputValue("#quality"), "balanced");
+    await p.click("#connect");
+    await p.waitForFunction(() => active?.pong && document.querySelector("video").videoHeight === 720);
+    await p.selectOption("#quality", "auto", { force: true });
+    await p.waitForFunction(
+      () => active?.rtc && active.pong && document.querySelector("video").videoHeight === 1080,
+    );
+    await p.reload();
+    assert.equal(await p.inputValue("#quality"), "auto");
+    await p.click("#connect");
+    await p.waitForFunction(
+      () => active?.rtc && active.pong && document.querySelector("video").videoHeight === 1080,
+    );
+    assert.equal(await p.evaluate(() => level), 3);
+    console.log("Saved manual quality and automatic 1080p startup passed");
     const q = await context.newPage();
+    await q.setViewportSize({ width: 1732, height: 1087 });
     q.on("pageerror", (e) => errors.push(e.message));
     await q.addInitScript(() => {
       RTCPeerConnection.prototype.createOffer = () => Promise.reject(Error("simulate unreachable RTC"));
@@ -269,6 +294,7 @@ async function run() {
     await q.goto(url);
     await q.click("#connect");
     await q.waitForFunction(() => document.getElementById("stats").textContent.includes("WebSocket"));
+    assert.equal(await q.locator("video").evaluate((v) => v.videoHeight), 720);
     await p.waitForFunction(() => !document.querySelector("#idle").classList.contains("hidden"));
     assert.equal(await p.textContent("#message"), "Another viewer took control");
     console.log("Fallback and viewer takeover passed");

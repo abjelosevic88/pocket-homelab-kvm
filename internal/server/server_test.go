@@ -125,6 +125,22 @@ func TestViewerHandoff(t *testing.T) {
 	}
 }
 
+func TestRetryDuringFallback(t *testing.T) {
+	s := &srv{}
+	_, end, _ := s.claim(t.Context(), "first", false)
+	end()
+	_, end, _ = s.claim(t.Context(), "second", false)
+	end()
+	if _, _, ok := s.claim(t.Context(), "first", true); ok {
+		t.Fatal("stale viewer took control between transports")
+	}
+	_, end, ok := s.claim(t.Context(), "second", true)
+	if !ok {
+		t.Fatal("current viewer could not fall back")
+	}
+	end()
+}
+
 func TestHDReceiverLimit(t *testing.T) {
 	for _, tc := range []struct {
 		params string

@@ -39,6 +39,7 @@ type srv struct {
 	Deps
 	mu       sync.Mutex
 	owner    *viewer
+	latestID string
 	capture  sync.Mutex
 	controls sync.Mutex
 }
@@ -69,12 +70,15 @@ var validID = regexp.MustCompile("^[a-zA-Z0-9_-]{16,64}$")
 func (s *srv) claim(ctx context.Context, id string, retry bool) (*viewer, func(), bool) {
 	s.mu.Lock()
 	prev := s.owner
-	if prev != nil && retry && prev.id != id {
+	// Keep ownership across the brief gap between an unsuccessful WebRTC
+	// attempt and its fallback. Only an explicit connect may replace it.
+	if retry && s.latestID != "" && s.latestID != id {
 		s.mu.Unlock()
 		return nil, nil, false
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	v := &viewer{id: id, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	s.latestID = id
 	s.owner = v
 	if prev != nil {
 		prev.cancel()
