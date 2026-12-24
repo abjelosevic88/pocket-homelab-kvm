@@ -1,0 +1,4 @@
+/pocket-kvm
+/pocket-kvm-*
+*.out
+*.log
