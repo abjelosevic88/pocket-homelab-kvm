@@ -95,14 +95,21 @@ async function run() {
     console.log("MP4 passed the 12s buffer trim");
     await p.mouse.move(20, 12);
     assert(await p.isHidden("#bar"));
-    await p.click("#barToggle");
-    assert(await p.isVisible("#bar"));
     for (const x of [20, 640, 1250]) {
       await p.mouse.move(x, 12);
       assert.equal(await p.evaluate((x) => document.elementFromPoint(x, 12).id, x), "screen");
     }
     messages.length = 0;
     await p.mouse.click(20, 12);
+    await p.waitForTimeout(100);
+    assert(messages.some((m) => m.t === "ma" && m.b === 1));
+    assert.equal(messages.filter((m) => m.t === "ma").at(-1).b, 0);
+    await p.click("#barToggle");
+    assert(await p.isVisible("#bar"));
+    const barBox = await p.locator("#bar").boundingBox();
+    assert(barBox.y === 0 && barBox.height <= 42, "toolbar should sit as a single-row top header");
+    messages.length = 0;
+    await p.mouse.click(20, 80);
     await p.waitForTimeout(100);
     assert(await p.isHidden("#bar"));
     assert(messages.some((m) => m.t === "ma" && m.b === 1));

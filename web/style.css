@@ -67,26 +67,27 @@ body {
 
 #bar {
   position: fixed;
-  left: 12px;
-  right: 12px;
-  top: max(48px, 5dvh, env(safe-area-inset-top));
-  max-height: calc(100dvh - 64px);
+  left: 0;
+  right: 0;
+  top: 0;
+  padding-top: env(safe-area-inset-top);
+  max-height: calc(100dvh - 16px);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
   touch-action: pan-x;
-  height: 40px;
+  height: calc(38px + env(safe-area-inset-top));
   flex-wrap: nowrap;
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 0 10px;
-  background: #0d131ce6;
+  padding-left: 10px;
+  padding-right: 10px;
+  background: #0d131ce8;
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-  border: 1px solid #ffffff1c;
-  border-radius: 12px;
-  box-shadow: 0 8px 28px #00000080;
+  border-bottom: 1px solid #ffffff1c;
+  box-shadow: 0 4px 20px #00000070;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.15s;
@@ -97,11 +98,9 @@ body {
 }
 @media (max-width: 780px) {
   #bar {
-    left: 6px;
-    right: 6px;
     height: auto;
-    min-height: 40px;
-    padding: 6px 8px;
+    min-height: 38px;
+    padding: max(6px, env(safe-area-inset-top)) 8px 6px;
     flex-wrap: wrap;
     overflow-x: hidden;
     overflow-y: auto;
