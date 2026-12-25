@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <link rel="stylesheet" href="style.css?v=16" />
+    <link rel="stylesheet" href="style.css?v=17" />
   </head>
   <body>
     <div id="stage">
@@ -40,40 +40,42 @@
       <span id="stats" title="Rendered frames, received video bitrate and input round-trip time"></span>
       <span class="spacer"></span>
       <select id="view" aria-label="Display size" title="Fill stretches the desktop. Fit preserves its proportions.">
-        <option value="fill">Fill window</option>
-        <option value="fit">Fit desktop</option>
-        <option value="original">Original frame</option>
+        <option value="fill">Fill</option>
+        <option value="fit">Fit</option>
+        <option value="original">1:1</option>
       </select>
-      <select id="quality" aria-label="Quality">
-        <option value="auto">Auto quality</option>
-        <option value="detail">1080p · Detail</option>
-        <option value="balanced">Balanced</option>
-        <option value="remote">720p · Remote</option>
-        <option value="low">540p · Saver</option>
+      <select id="quality" aria-label="Quality" title="Video quality">
+        <option value="auto">Auto</option>
+        <option value="detail">1080p</option>
+        <option value="balanced">720p</option>
+        <option value="remote">Remote</option>
+        <option value="low">540p</option>
       </select>
-      <select id="transport" aria-label="Transport">
-        <option value="auto">Auto video</option>
+      <select id="transport" aria-label="Transport" title="Video transport">
+        <option value="auto">Auto</option>
         <option value="rtc">WebRTC</option>
-        <option value="mp4">WebSocket</option>
+        <option value="mp4">WS</option>
       </select>
-      <button id="kbd" title="Capture keyboard shortcuts (fullscreen)">⌨ keys</button>
       <select id="mousemode" title="Mouse mode">
         <option value="abs">Mouse: auto</option>
-        <option value="raw">Mouse: unadjusted</option>
-        <option value="rel">Mouse: relative</option>
+        <option value="raw">Mouse: raw</option>
+        <option value="rel">Mouse: rel</option>
         <option value="off">Mouse: off</option>
       </select>
-      <button id="hideCursor" title="Hide local cursor over the remote screen">Hide cursor</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button id="kbd" title="Capture keyboard shortcuts (fullscreen)">⌨</button>
+      <button id="hideCursor" title="Hide local cursor over the remote screen">Cursor</button>
       <button id="clipboard" aria-haspopup="dialog" title="Copy text from the remote Mac">Clipboard</button>
       <button id="images" aria-haspopup="dialog" title="Screenshots and image paste">Images</button>
       <button id="recordMac" title="Open screen recording controls on the remote Mac">
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill="#ff6868"/></svg>
-        Record
+        <svg width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="5" fill="#ff6868"/></svg>
+        Rec
       </button>
+      <span class="sep" aria-hidden="true"></span>
       <button id="ctrlaltdel" title="Send Ctrl+Alt+Del">C-A-D</button>
       <button id="full" title="Fullscreen">⛶</button>
-      <button id="disconnect">Disconnect</button>
-      <button id="logout">Sign out</button>
+      <button id="disconnect" title="Disconnect">Disconnect</button>
+      <button id="logout" title="Sign out">Out</button>
     </div>
 
     <button id="barToggle" aria-label="KVM controls" aria-controls="bar" aria-expanded="false" title="KVM controls · Drag up or down to move">
@@ -173,7 +175,7 @@
       </section>
     </dialog>
     <script src="pointer.js?v=9"></script>
-    <script src="app.js?v=24"></script>
+    <script src="app.js?v=25"></script>
     <script src="paste.js?v=4"></script>
     <script src="images.js?v=5"></script>
     <script src="clipboard.js?v=3"></script>

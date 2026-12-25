@@ -597,11 +597,11 @@ async function monitor(a) {
       : null;
   const timing =
     a.delay != null
-      ? a.delay + " ms video estimate"
+      ? a.delay + " ms"
       : jbMs != null
-        ? jbMs + " ms buffer"
+        ? jbMs + " ms buf"
         : buffer != null
-          ? buffer + " ms buffered"
+          ? buffer + " ms buf"
           : "";
   $("stats").textContent = [
     a.rtc
@@ -613,8 +613,8 @@ async function monitor(a) {
       : "WebSocket",
     screen.videoHeight + "p",
     fps + " fps",
-    rate.toFixed(2) + " Mb/s",
-    a.rtt === null ? "…" : a.rtt + " ms RTT",
+    rate.toFixed(1) + " Mb/s",
+    a.rtt === null ? "…" : a.rtt + " ms",
     timing,
   ]
     .filter(Boolean)
